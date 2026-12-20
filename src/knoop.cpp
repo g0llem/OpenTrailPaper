@@ -47,7 +47,7 @@ bool netMissing = false;
 State st = State::Idle;
 char msg[96] = "";
 uint32_t builtSig = 0;                 // handtekening van het gebouwde route.txt
-uint32_t nextCheckMs = 0;
+uint32_t nextCheckMs = 30000;          // pas 30 s na het opstarten beginnen
 
 // Werkgeheugen voor Dijkstra (PSRAM), lengte nN.
 float* dist = nullptr;
