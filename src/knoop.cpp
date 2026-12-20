@@ -1,0 +1,395 @@
+// Knooppuntmodus, stap A: route uit /knooppunten/route.txt. Zie knoop.h.
+#include "knoop.h"
+
+#include <Arduino.h>
+#include <SD.h>
+#include <esp_heap_caps.h>
+#include <ctype.h>
+#include <math.h>
+#include <stdarg.h>
+#include <string.h>
+
+#include "diag.h"
+#include "ride_recorder.h"
+#include "ride_state.h"
+#include "routes.h"
+#include "sd_bus.h"
+#include "usb_storage.h"
+
+#define KNOOP_DIR "/knooppunten"
+#define KNOOP_NET KNOOP_DIR "/knooppunten_nl.knp"
+#define KNOOP_ROUTE KNOOP_DIR "/route.txt"
+#define KNOOP_GPX_NAME "knooppunten.gpx"
+
+namespace knoop {
+namespace {
+
+struct Node { int32_t latE6, lonE6; uint16_t num, rsv; uint32_t adjStart; };
+struct Adj  { uint32_t nb, edge; };
+struct Edge { uint32_t a, b, lenM, ptStart, ptCount; };
+static_assert(sizeof(Node) == 16, "Node layout");
+static_assert(sizeof(Adj) == 8, "Adj layout");
+static_assert(sizeof(Edge) == 20, "Edge layout");
+
+constexpr int MAX_STOPS = 64;          // knooppunten in route.txt
+constexpr int MAX_LEGS = 1024;         // verbindingen in de hele route
+constexpr float MAX_HOP_M = 60000.0f;  // zoek niet verder dan 60 km per stap
+constexpr float REF_M = 75.0f;         // richting meten over 75 m voor/na
+
+Node* nodes = nullptr;
+Adj* adj = nullptr;
+Edge* edges = nullptr;
+uint32_t nN = 0, nE = 0, nP = 0, nA = 0;
+uint32_t pointsOffset = 0;             // bestandsoffset van points[]
+bool netLoaded = false;
+bool netMissing = false;
+
+State st = State::Idle;
+char msg[96] = "";
+uint32_t builtSig = 0;                 // handtekening van het gebouwde route.txt
+uint32_t nextCheckMs = 0;
+
+// Werkgeheugen voor Dijkstra (PSRAM), lengte nN.
+float* dist = nullptr;
+int32_t* prevNode = nullptr;
+int32_t* prevEdge = nullptr;
+uint32_t* heap = nullptr;              // binaire min-heap van node-indices
+uint32_t heapN = 0;
+
+void setMsg(State s, const char* fmt, ...) {
+    st = s;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof(msg), fmt, ap);
+    va_end(ap);
+    diag::log("knoop: %s", msg);
+}
+
+double havM(double la1, double lo1, double la2, double lo2) {
+    double x = (lo2 - lo1) * M_PI / 180.0 * cos((la1 + la2) * M_PI / 360.0);
+    double y = (la2 - la1) * M_PI / 180.0;
+    return 6371000.0 * sqrt(x * x + y * y);
+}
+double bearingDeg(double la1, double lo1, double la2, double lo2) {
+    double b = atan2((lo2 - lo1) * cos(la1 * M_PI / 180.0), la2 - la1) * 180.0 / M_PI;
+    return b < 0 ? b + 360.0 : b;
+}
+
+void* psram(size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }
+
+// --- netwerk laden ----------------------------------------------------------
+bool readExact(File& f, void* dst, size_t n) {
+    uint8_t* p = (uint8_t*)dst;
+    while (n) {
+        size_t chunk = n > 16384 ? 16384 : n;
+        if (f.read(p, chunk) != (int)chunk) return false;
+        p += chunk; n -= chunk;
+        vTaskDelay(1);                 // geef de andere taken lucht
+    }
+    return true;
+}
+
+bool loadNetwork() {
+    if (netLoaded) return true;
+    sdLock();
+    File f = SD.open(KNOOP_NET, FILE_READ);
+    if (!f) { sdUnlock(); netMissing = true; return false; }
+    uint8_t hdr[20];
+    bool ok = f.read(hdr, 20) == 20 && memcmp(hdr, "KNP1", 4) == 0;
+    if (ok) {
+        memcpy(&nN, hdr + 4, 4); memcpy(&nE, hdr + 8, 4);
+        memcpy(&nP, hdr + 12, 4); memcpy(&nA, hdr + 16, 4);
+        ok = nN > 0 && nN < 200000 && nE < 400000 && nA < 800000;
+    }
+    if (ok) {
+        nodes = (Node*)psram(nN * sizeof(Node));
+        adj = (Adj*)psram(nA * sizeof(Adj));
+        edges = (Edge*)psram(nE * sizeof(Edge));
+        dist = (float*)psram(nN * sizeof(float));
+        prevNode = (int32_t*)psram(nN * sizeof(int32_t));
+        prevEdge = (int32_t*)psram(nN * sizeof(int32_t));
+        heap = (uint32_t*)psram((nA + nN + 8) * sizeof(uint32_t));
+        ok = nodes && adj && edges && dist && prevNode && prevEdge && heap &&
+             readExact(f, nodes, nN * sizeof(Node)) &&
+             readExact(f, adj, nA * sizeof(Adj)) &&
+             readExact(f, edges, nE * sizeof(Edge));
+        pointsOffset = 20 + nN * sizeof(Node) + nA * sizeof(Adj) + nE * sizeof(Edge);
+    }
+    f.close();
+    sdUnlock();
+    if (!ok) {
+        heap_caps_free(nodes); heap_caps_free(adj); heap_caps_free(edges);
+        heap_caps_free(dist); heap_caps_free(prevNode); heap_caps_free(prevEdge);
+        heap_caps_free(heap);
+        nodes = nullptr; adj = nullptr; edges = nullptr; dist = nullptr;
+        prevNode = prevEdge = nullptr; heap = nullptr;
+        return false;
+    }
+    netLoaded = true;
+    diag::log("knoop: netwerk geladen: %u knooppunten, %u verbindingen", nN, nE);
+    return true;
+}
+
+uint32_t adjEnd(uint32_t n) { return n + 1 < nN ? nodes[n + 1].adjStart : nA; }
+
+// --- Dijkstra ----------------------------------------------------------------
+void heapPush(uint32_t n) {
+    uint32_t i = heapN++;
+    heap[i] = n;
+    while (i) {
+        uint32_t p = (i - 1) / 2;
+        if (dist[heap[p]] <= dist[heap[i]]) break;
+        uint32_t t = heap[p]; heap[p] = heap[i]; heap[i] = t; i = p;
+    }
+}
+uint32_t heapPop() {
+    uint32_t top = heap[0];
+    heap[0] = heap[--heapN];
+    uint32_t i = 0;
+    for (;;) {
+        uint32_t l = 2 * i + 1, r = l + 1, m = i;
+        if (l < heapN && dist[heap[l]] < dist[heap[m]]) m = l;
+        if (r < heapN && dist[heap[r]] < dist[heap[m]]) m = r;
+        if (m == i) break;
+        uint32_t t = heap[m]; heap[m] = heap[i]; heap[i] = t; i = m;
+    }
+    return top;
+}
+
+// Kortste weg van src naar het dichtstbijzijnde knooppunt met nummer `num`.
+// Geeft de doel-index terug, of -1. Vult prevNode/prevEdge.
+int32_t shortestTo(uint32_t src, uint16_t num) {
+    for (uint32_t i = 0; i < nN; ++i) { dist[i] = INFINITY; prevNode[i] = -1; prevEdge[i] = -1; }
+    heapN = 0;
+    dist[src] = 0;
+    heapPush(src);
+    uint32_t pops = 0;
+    while (heapN) {
+        uint32_t u = heapPop();
+        if (nodes[u].num == num && u != src) return (int32_t)u;
+        if (dist[u] > MAX_HOP_M) break;
+        if ((++pops & 1023) == 0) vTaskDelay(1);
+        for (uint32_t k = nodes[u].adjStart; k < adjEnd(u); ++k) {
+            uint32_t v = adj[k].nb;
+            float nd = dist[u] + (float)edges[adj[k].edge].lenM;
+            if (nd < dist[v]) {
+                // Verouderde heap-items worden bij het poppen niet overgeslagen
+                // maar kosten alleen een extra (lege) ronde; ruimte genoeg.
+                dist[v] = nd; prevNode[v] = (int32_t)u; prevEdge[v] = (int32_t)adj[k].edge;
+                if (heapN < nA + nN + 8) heapPush(v);
+            }
+        }
+    }
+    return -1;
+}
+
+// --- geometrie ----------------------------------------------------------------
+struct LegRef { uint32_t from, edge, to; };
+LegRef* legs = nullptr;
+int nLegs = 0;
+
+// Punten van een edge, in rijrichting (vanaf `from`). Leest van SD.
+int edgePoints(File& f, uint32_t e, uint32_t from, float* la, float* lo, int maxPts) {
+    const Edge& E = edges[e];
+    int c = (int)E.ptCount;
+    if (c > maxPts) c = maxPts;
+    static int32_t buf[2 * 512];
+    if (c > 512) c = 512;
+    if (!f.seek(pointsOffset + E.ptStart * 8)) return 0;
+    if (f.read((uint8_t*)buf, c * 8) != c * 8) return 0;
+    bool fwd = (from == E.a);
+    for (int i = 0; i < c; ++i) {
+        int j = fwd ? i : c - 1 - i;
+        la[i] = buf[2 * j] / 1e6f;
+        lo[i] = buf[2 * j + 1] / 1e6f;
+    }
+    return c;
+}
+
+// Richting op `i` meter langs een puntenrij, vanaf het begin.
+void refPoint(const float* la, const float* lo, int n, float& rla, float& rlo) {
+    double acc = 0;
+    for (int i = 1; i < n; ++i) {
+        acc += havM(la[i - 1], lo[i - 1], la[i], lo[i]);
+        if (acc >= REF_M) { rla = la[i]; rlo = lo[i]; return; }
+    }
+    rla = la[n - 1]; rlo = lo[n - 1];
+}
+
+const char* turnWord(double t) {
+    double a = fabs(t);
+    if (a < 25) return "rechtdoor";
+    if (a < 60) return t > 0 ? "flauw rechtsaf" : "flauw linksaf";
+    if (a < 135) return t > 0 ? "rechtsaf" : "linksaf";
+    return t > 0 ? "scherp rechtsaf" : "scherp linksaf";
+}
+
+// --- route.txt -------------------------------------------------------------------
+int readStops(uint16_t* stops, uint32_t& sig) {
+    sdLock();
+    File f = SD.open(KNOOP_ROUTE, FILE_READ);
+    if (!f) { sdUnlock(); return -1; }
+    char buf[512];
+    int n = f.read((uint8_t*)buf, sizeof(buf) - 1);
+    f.close();
+    sdUnlock();
+    if (n < 0) n = 0;
+    buf[n] = 0;
+    sig = 2166136261u;
+    int cnt = 0;
+    bool comment = false;
+    for (int i = 0; i < n; ++i) {
+        sig = (sig ^ (uint8_t)buf[i]) * 16777619u;
+        if (buf[i] == '#') comment = true;
+        if (buf[i] == '\n') comment = false;
+        if (comment || !isdigit((unsigned char)buf[i])) continue;
+        long v = strtol(buf + i, nullptr, 10);
+        while (i + 1 < n && isdigit((unsigned char)buf[i + 1])) ++i;
+        if (v > 0 && v < 65536 && cnt < MAX_STOPS) stops[cnt++] = (uint16_t)v;
+    }
+    return cnt;
+}
+
+// --- route bouwen ------------------------------------------------------------------
+bool build(const uint16_t* stops, int nStops, double lat, double lon) {
+    // 1. eerste knooppunt: met dat nummer, het dichtst bij de rijder
+    int32_t cur = -1;
+    double best = 1e18;
+    for (uint32_t i = 0; i < nN; ++i) {
+        if (nodes[i].num != stops[0]) continue;
+        double d = havM(lat, lon, nodes[i].latE6 / 1e6, nodes[i].lonE6 / 1e6);
+        if (d < best) { best = d; cur = (int32_t)i; }
+    }
+    if (cur < 0) { setMsg(State::Failed, "knooppunt %u bestaat niet", stops[0]); return false; }
+    if (best > 50000) { setMsg(State::Failed, "knooppunt %u ligt %.0f km weg", stops[0], best / 1000); return false; }
+
+    if (!legs) legs = (LegRef*)psram(MAX_LEGS * sizeof(LegRef));
+    if (!legs) { setMsg(State::Failed, "geen geheugen"); return false; }
+    nLegs = 0;
+    float totalM = 0;
+
+    // 2. per volgend nummer de kortste weg over het netwerk
+    for (int s = 1; s < nStops; ++s) {
+        int32_t tgt = shortestTo((uint32_t)cur, stops[s]);
+        if (tgt < 0) { setMsg(State::Failed, "geen weg van %u naar %u", stops[s - 1], stops[s]); return false; }
+        totalM += dist[tgt];
+        int start = nLegs, k = 0;
+        for (int32_t x = tgt; x != cur; x = prevNode[x]) ++k;
+        if (nLegs + k > MAX_LEGS) { setMsg(State::Failed, "route te lang"); return false; }
+        nLegs += k;
+        int i = nLegs - 1;
+        for (int32_t x = tgt; x != cur; x = prevNode[x], --i)
+            legs[i] = { (uint32_t)prevNode[x], (uint32_t)prevEdge[x], (uint32_t)x };
+        (void)start;
+        cur = tgt;
+    }
+    if (nLegs == 0) { setMsg(State::Failed, "route heeft maar één knooppunt"); return false; }
+
+    // 3. GPX in het geheugen + meldingen per knooppunt
+    size_t cap = 64 * 1024;
+    char* gpx = (char*)psram(cap);
+    if (!gpx) { setMsg(State::Failed, "geen geheugen voor GPX"); return false; }
+    size_t len = snprintf(gpx, cap, "<?xml version=\"1.0\"?><gpx version=\"1.1\" creator=\"fietsdisplay\"><trk><trkseg>\n");
+
+    static float la[512], lo[512], nla[512], nlo[512];
+    struct Cue { double lat, lon; char text[routes::MANEUVER_TEXT]; };
+    static Cue cues[routes::MAX_MANEUVERS];
+    int nCues = 0;
+
+    sdLock();
+    File f = SD.open(KNOOP_NET, FILE_READ);
+    bool ok = (bool)f;
+    int n = ok ? edgePoints(f, legs[0].edge, legs[0].from, la, lo, 512) : 0;
+    for (int i = 0; ok && i < nLegs; ++i) {
+        // punten van deze verbinding (de eerste alleen bij de eerste verbinding)
+        for (int p = (i == 0 ? 0 : 1); p < n; ++p) {
+            if (len + 64 >= cap) {
+                size_t ncap = cap * 2;
+                char* g2 = (char*)psram(ncap);
+                if (!g2) { ok = false; break; }
+                memcpy(g2, gpx, len); heap_caps_free(gpx); gpx = g2; cap = ncap;
+            }
+            len += snprintf(gpx + len, cap - len, "<trkpt lat=\"%.6f\" lon=\"%.6f\"/>\n", la[p], lo[p]);
+        }
+        const Node& v = nodes[legs[i].to];
+        int m = 0;
+        if (i + 1 < nLegs) m = edgePoints(f, legs[i + 1].edge, legs[i + 1].from, nla, nlo, 512);
+        if (nCues < routes::MAX_MANEUVERS && n >= 2) {
+            Cue& c = cues[nCues++];
+            c.lat = v.latE6 / 1e6; c.lon = v.lonE6 / 1e6;
+            if (i + 1 < nLegs && m >= 2) {
+                // binnenkomst: van REF_M voor het knooppunt naar het knooppunt
+                static float rla[512], rlo[512];
+                for (int q = 0; q < n; ++q) { rla[q] = la[n - 1 - q]; rlo[q] = lo[n - 1 - q]; }
+                float ila, ilo, ola, olo;
+                refPoint(rla, rlo, n, ila, ilo);
+                refPoint(nla, nlo, m, ola, olo);
+                double inb = bearingDeg(ila, ilo, la[n - 1], lo[n - 1]);
+                double out = bearingDeg(nla[0], nlo[0], ola, olo);
+                double t = fmod(out - inb + 540.0, 360.0) - 180.0;
+                snprintf(c.text, sizeof(c.text), "Knooppunt %u: %s naar %u",
+                         v.num, turnWord(t), nodes[legs[i + 1].to].num);
+            } else {
+                snprintf(c.text, sizeof(c.text), "Knooppunt %u: einde route", v.num);
+            }
+        }
+        if (i + 1 < nLegs) {
+            memcpy(la, nla, m * sizeof(float)); memcpy(lo, nlo, m * sizeof(float)); n = m;
+        }
+        if ((i & 15) == 15) vTaskDelay(1);
+    }
+    if (f) f.close();
+    sdUnlock();
+    if (!ok) { heap_caps_free(gpx); setMsg(State::Failed, "netwerkbestand niet leesbaar"); return false; }
+    len += snprintf(gpx + len, cap - len, "</trkseg></trk></gpx>\n");
+
+    // 4. aan de bestaande routenavigatie geven
+    bool loaded = routes::loadFromMemory(KNOOP_GPX_NAME, gpx, len);
+    heap_caps_free(gpx);
+    if (!loaded) { setMsg(State::Failed, "route laden mislukt"); return false; }
+    routes::clearManeuvers();
+    for (int i = 0; i < nCues; ++i) routes::addManeuver(cues[i].lat, cues[i].lon, cues[i].text);
+    routes::finishManeuvers();           // toont "Start navigation?"
+
+    setMsg(State::Built, "%d knooppunten, %.1f km", nStops, totalM / 1000.0f);
+    return true;
+}
+
+}  // namespace
+
+void tick() {
+    uint32_t now = millis();
+    if ((int32_t)(now - nextCheckMs) < 0) return;
+    nextCheckMs = now + 5000;            // elke 5 s kijken is ruim genoeg
+
+    if (!ride_recorder::sdMounted() || usb_storage::hostActive()) return;
+
+    uint16_t stops[MAX_STOPS];
+    uint32_t sig = 0;
+    int nStops = readStops(stops, sig);
+    if (nStops < 0) { if (st != State::Built) st = State::Idle; return; }  // geen route.txt
+    if (sig == builtSig) return;         // al gebouwd
+    if (nStops < 2) { setMsg(State::Failed, "route.txt: minstens 2 nummers nodig"); builtSig = sig; return; }
+
+    if (!loadNetwork()) {
+        if (st != State::NoNetwork) setMsg(State::NoNetwork, "geen " KNOOP_NET);
+        return;
+    }
+
+    RideState rs = g_state.snapshot();
+    double lat, lon;
+    if (rs.gpsFix || rs.everHadFix) { lat = rs.latitude; lon = rs.longitude; }
+    else if (rs.phoneFixValid) { lat = rs.phoneLat; lon = rs.phoneLon; }
+    else {
+        if (st != State::WaitingForFix) setMsg(State::WaitingForFix, "wacht op GPS-positie");
+        return;
+    }
+
+    build(stops, nStops, lat, lon);
+    builtSig = sig;                      // ook bij een fout: niet elke 5 s opnieuw
+}
+
+State state() { return st; }
+const char* lastMessage() { return msg; }
+
+}  // namespace knoop
