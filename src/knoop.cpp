@@ -193,7 +193,10 @@ int edgePoints(File& f, uint32_t e, uint32_t from, float* la, float* lo, int max
     const Edge& E = edges[e];
     int c = (int)E.ptCount;
     if (c > maxPts) c = maxPts;
-    static int32_t buf[2 * 512];
+    // In PSRAM: het interne geheugen is te krap (scherm + USB hebben het nodig).
+    static int32_t* buf = nullptr;
+    if (!buf) buf = (int32_t*)psram(2 * 512 * sizeof(int32_t));
+    if (!buf) return 0;
     if (c > 512) c = 512;
     if (!f.seek(pointsOffset + E.ptStart * 8)) return 0;
     if (f.read((uint8_t*)buf, c * 8) != c * 8) return 0;
@@ -291,9 +294,21 @@ bool build(const uint16_t* stops, int nStops, double lat, double lon) {
     if (!gpx) { setMsg(State::Failed, "geen geheugen voor GPX"); return false; }
     size_t len = snprintf(gpx, cap, "<?xml version=\"1.0\"?><gpx version=\"1.1\" creator=\"fietsdisplay\"><trk><trkseg>\n");
 
-    static float la[512], lo[512], nla[512], nlo[512];
     struct Cue { double lat, lon; char text[routes::MANEUVER_TEXT]; };
-    static Cue cues[routes::MAX_MANEUVERS];
+    // Alles in PSRAM, eenmalig gereserveerd: in het interne geheugen
+    // (BSS) hield dit de schermtaak bij het opstarten tegen.
+    static float *la = nullptr, *lo = nullptr, *nla = nullptr, *nlo = nullptr;
+    static float *rla = nullptr, *rlo = nullptr;
+    static Cue* cues = nullptr;
+    if (!la) {
+        la = (float*)psram(512 * sizeof(float));  lo = (float*)psram(512 * sizeof(float));
+        nla = (float*)psram(512 * sizeof(float)); nlo = (float*)psram(512 * sizeof(float));
+        rla = (float*)psram(512 * sizeof(float)); rlo = (float*)psram(512 * sizeof(float));
+        cues = (Cue*)psram(routes::MAX_MANEUVERS * sizeof(Cue));
+    }
+    if (!la || !lo || !nla || !nlo || !rla || !rlo || !cues) {
+        heap_caps_free(gpx); setMsg(State::Failed, "geen geheugen"); return false;
+    }
     int nCues = 0;
 
     sdLock();
@@ -319,7 +334,6 @@ bool build(const uint16_t* stops, int nStops, double lat, double lon) {
             c.lat = v.latE6 / 1e6; c.lon = v.lonE6 / 1e6;
             if (i + 1 < nLegs && m >= 2) {
                 // binnenkomst: van REF_M voor het knooppunt naar het knooppunt
-                static float rla[512], rlo[512];
                 for (int q = 0; q < n; ++q) { rla[q] = la[n - 1 - q]; rlo[q] = lo[n - 1 - q]; }
                 float ila, ilo, ola, olo;
                 refPoint(rla, rlo, n, ila, ilo);
