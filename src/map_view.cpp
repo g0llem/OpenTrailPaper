@@ -1223,6 +1223,37 @@ void ui_render_map(const MapScreenData& map, const RideState& s, uint8_t* fb,
                    f3[2] == DF_ROUTE_LEFT;
         if (!has) f3[2] = DF_ROUTE_LEFT;
     }
+    // Fietsdisplay knooppuntmodus: KNOOPPUNT | NOG | SNELHEID, whatever the
+    // config says, plus a progress bar (ridden | bar | left) over the map edge.
+    const bool knoop = s.knoopActive && map.showRemaining;
+    if (knoop) {
+        f3[0] = DF_KNOOP_NEXT; f3[1] = DF_KNOOP_DIST; f3[2] = DF_SPEED;
+        const int barH = 44, by = STRIP_TOP - barH;
+        epd_fill_rect({0, by, W, barH}, ui::PAPER, fb);
+        epd_fill_rect({0, by, W, 2}, ui::INK, fb);
+        float total = s.knoopTotalKm > 0 ? s.knoopTotalKm : s.routeRemainingKm;
+        float left = s.routeRemainingKm;
+        if (left > total) total = left;
+        float done = total - left;
+        char lt[16], rt[16];
+        snprintf(lt, sizeof(lt), "%.1f km", done);
+        snprintf(rt, sizeof(rt), "%.1f km", left);
+        for (char* c = lt; *c; ++c) if (*c == '.') *c = ',';
+        for (char* c = rt; *c; ++c) if (*c == '.') *c = ',';
+        const int tx = ui::CONTENT_X, tw = 116;
+        const int bx = tx + tw, bw = ui::CONTENT_W - 2 * tw;
+        const int baseY = by + barH / 2 + 10;
+        ui::text(&Arial_B, tx, baseY, lt, fb, EPD_DRAW_ALIGN_LEFT, ui::INK);
+        ui::text(&Arial_B, ui::CONTENT_X + ui::CONTENT_W, baseY, rt, fb,
+                 EPD_DRAW_ALIGN_RIGHT, ui::INK);
+        const int barY = by + 12, barHH = barH - 24 + 4;
+        epd_draw_rect({bx, barY, bw, barHH}, ui::INK, fb);
+        epd_draw_rect({bx + 1, barY + 1, bw - 2, barHH - 2}, ui::INK, fb);
+        int fillW = total > 0 ? (int)((bw - 6) * (done / total)) : 0;
+        if (fillW < 0) fillW = 0;
+        if (fillW > bw - 6) fillW = bw - 6;
+        if (fillW > 0) epd_fill_rect({bx + 3, barY + 3, fillW, barHH - 6}, ui::INK, fb);
+    }
 
     char vals[3][24];
     const char* units3[3];
@@ -1242,6 +1273,7 @@ void ui_render_map(const MapScreenData& map, const RideState& s, uint8_t* fb,
                      (unsigned long)(sec / 3600), (unsigned long)((sec / 60) % 60));
         }
         labels[c] = dashFieldLabel(f3[c]);
+        if (knoop && c == 2) labels[c] = "SNELHEID";
     }
 
 

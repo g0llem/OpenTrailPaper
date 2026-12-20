@@ -26,6 +26,8 @@ const FieldInfo kFields[DF_COUNT] = {
     {"clock",      "CLOCK"},
     {"routeleft",  "ROUTE LEFT"},
     {"radar",      "RADAR"},
+    {"knooppunt",  "KNOOPPUNT"},
+    {"knoopnog",   "NOG"},
 };
 
 const char* kSizes[DZ_COUNT] = {"small", "medium", "large", "hero"};

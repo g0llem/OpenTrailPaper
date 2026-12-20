@@ -38,6 +38,8 @@ enum DashField : uint8_t {
     DF_CLOCK,
     DF_ROUTE_LEFT,   // distance remaining on the loaded route
     DF_RADAR,       // rear traffic, always a vertical tile
+    DF_KNOOP_NEXT,  // fietsdisplay: number of the next knooppunt
+    DF_KNOOP_DIST,  // fietsdisplay: distance to the next knooppunt
     DF_COUNT
 };
 

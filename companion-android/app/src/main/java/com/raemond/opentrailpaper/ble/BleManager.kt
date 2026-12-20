@@ -3173,6 +3173,40 @@ class BleManager(
         }
     }
 
+    /** Fietsdisplay: result of the last knooppunt-route send, for the dialog. */
+    var knoopStatus by mutableStateOf<String?>(null)
+
+    /**
+     * Fietsdisplay: send a knooppunt list ("@lat,lon\n56 50 51 ...") as a
+     * TARGET_ROUTE upload. The fork's firmware (knoop.cpp) recognises a list
+     * that is not GPX, stores it as /knooppunten/route.txt and builds the
+     * route on the device. No cues and no RouteFinish: the device makes its
+     * own and raises "Start navigation?" itself.
+     */
+    fun uploadKnooppunten(text: String) {
+        if (!linkReady || !has(Feature.FEATURE_ROUTES)) {
+            knoopStatus = "Niet verbonden met het fietsdisplay"
+            return
+        }
+        val data = text.toByteArray(Charsets.UTF_8)
+        knoopStatus = "Versturen…"
+        var handle: LinkClient.Handle? = null
+        handle = link.upload(
+            UploadBegin.newBuilder().setTarget(Target.TARGET_ROUTE).setName("knooppunten.txt"),
+            data,
+            object : LinkClient.UploadListener {
+                override fun onProgress(sent: Long, acked: Long, total: Long) {}
+                override fun onDone(code: ResultCode, detail: String) {
+                    knoopStatus = if (code == ResultCode.RESULT_OK) {
+                        "Verstuurd — het display bouwt de route"
+                    } else {
+                        "Niet gelukt (${detail.ifEmpty { code.name }})"
+                    }
+                }
+            },
+        )
+    }
+
     private var routeUpload: LinkClient.Handle? = null
 
     /**

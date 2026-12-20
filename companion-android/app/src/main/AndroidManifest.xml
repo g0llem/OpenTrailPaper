@@ -126,6 +126,20 @@
                 <data android:mimeType="application/gpx+xml" />
             </intent-filter>
 
+            <!-- Fietsdisplay: a Fietsnetwerk route (or knooppunt numbers)
+                 shared from another app, or a fietsnetwerk.nl link. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="www.fietsnetwerk.nl" android:pathPrefix="/fietsroutes/" />
+            </intent-filter>
+
             <!-- Strava / RideWithGPS sign-in coming back from the browser:
                  opentrailpaper://sync/<provider>?handoff=...&state=... (see
                  data/SyncAccounts.kt). singleTask above is what routes it to

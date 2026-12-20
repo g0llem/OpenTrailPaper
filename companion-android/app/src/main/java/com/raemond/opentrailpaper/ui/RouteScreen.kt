@@ -310,6 +310,9 @@ fun RouteScreen(ble: BleManager) {
                 ble.refreshRoutes()
                 showSaved = true
             }
+            SquareIconButton(Icons.Filled.Signpost, "Knooppuntroute") {
+                com.raemond.opentrailpaper.data.Knooppunten.openManual()
+            }
             SquareIconButton(Icons.Filled.Add, "Import a route", onClick = onImport)
         }
 

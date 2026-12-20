@@ -1,3 +1,4 @@
+#include "knoop.h"
 #include "ui_dashboard.h"
 
 #include <Arduino.h>
@@ -3724,7 +3725,8 @@ void task(void*) {
         if (autoSleepEnabled && millis() - lastActivityMs > AUTO_SLEEP_MS &&
             !ride_recorder::isRecording() && !routes::navActive() &&
             !stopwatch.running && !segMatcher.busy() &&
-            !ble_server::isPhoneConnected() && !ble_server::linkPending()) {
+            !ble_server::isPhoneConnected() && !ble_server::linkPending() &&
+            !knoop::holdAwake()) {
             uint8_t* fb = epdc_framebuffer();
             shutdownDevice(fb, "auto-sleep (idle timeout)");   // does not return
         }
@@ -4021,6 +4023,7 @@ void task(void*) {
             s.showOffline = settings::showOffline();
             s.routeActive = routes::active();
             s.routeRemainingKm = routes::remainingKm();
+            s.knoopActive = knoop::live(s.knoopNext, s.knoopNextM, s.knoopTotalKm);
             s.sdCard = ride_recorder::sdCardState();
             // Swap to a downloaded map that covers where we are, if one exists.
             // Not while a host computer owns the SD card.

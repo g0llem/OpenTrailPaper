@@ -45,6 +45,7 @@
 #include "ride_recorder.h"
 #include "ride_state.h"
 #include "routes.h"
+#include "knoop.h"
 #include "segments.h"
 #include "sd_bus.h"
 #include "settings.h"
@@ -1268,6 +1269,14 @@ void commitUpload() {
     }
     case otp_link_Target_TARGET_ROUTE: {
         up.buf[up.size] = 0;   // allocated size + 1
+        // Fietsdisplay: a plain list of knooppunt numbers instead of a GPX.
+        if (knoop::looksLikeList((const char*)up.buf, up.size)) {
+            if (!knoop::saveRouteText((const char*)up.buf, up.size)) {
+                rc = otp_link_ResultCode_RESULT_IO_ERROR;
+                detail = "SD write failed";
+            } else detail = "knooppuntroute opgeslagen";
+            break;
+        }
         char name[routes::MAX_NAME + 8];
         copyStr(name, sizeof(name), up.name[0] ? up.name : "route.gpx");
         // Parse + write /routes/<name> here, on the link task — the legacy

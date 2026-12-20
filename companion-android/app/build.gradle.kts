@@ -116,6 +116,11 @@ android {
     }
 
     buildTypes {
+        // Fietsdisplay fork: installs next to the official app.
+        debug {
+            applicationIdSuffix = ".fietsdisplay"
+            versionNameSuffix = "-fietsdisplay"
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(

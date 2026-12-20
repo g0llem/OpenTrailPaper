@@ -615,6 +615,21 @@ void dashFieldValue(uint8_t field, const RideState& s, char* val, size_t valCap,
             snprintf(val, valCap, "%s", clk);
             break;
         }
+        case DF_KNOOP_NEXT:
+            if (s.knoopActive && s.knoopNext) snprintf(val, valCap, "%u", s.knoopNext);
+            else snprintf(val, valCap, "--");
+            break;
+        case DF_KNOOP_DIST:
+            if (s.knoopActive && s.knoopNextM >= 0) {
+                if (s.knoopNextM < 1000) {
+                    snprintf(val, valCap, "%.0f", s.knoopNextM < 10 ? 0.0 : (double)((int)(s.knoopNextM / 10) * 10));
+                    *unit = "m";
+                } else {
+                    snprintf(val, valCap, "%.1f", s.knoopNextM / 1000.0);
+                    *unit = "km";
+                }
+            } else { snprintf(val, valCap, "--"); *unit = "km"; }
+            break;
         case DF_ROUTE_LEFT:
             if (s.routeActive)
                 snprintf(val, valCap, "%.1f", units::dist(s.routeRemainingKm, s.useMiles));
@@ -711,6 +726,8 @@ const char* dashSizingHint(uint8_t field) {
         case DF_CADENCE:     return "888";
         case DF_DISTANCE:
         case DF_ROUTE_LEFT:  return "888.8";
+        case DF_KNOOP_NEXT:  return "888";
+        case DF_KNOOP_DIST:  return "888";
         case DF_RIDE_TIME:
         case DF_MOVING_TIME: return "88:88:88";
         case DF_CLIMB:
@@ -746,6 +763,8 @@ bool dashFieldAvailable(uint8_t field, const RideState& s) {
         // crank revolutions.
         case DF_CADENCE:     return s.cadenceConnected;
         case DF_ROUTE_LEFT:  return s.routeActive;
+        case DF_KNOOP_NEXT:
+        case DF_KNOOP_DIST:  return s.knoopActive;
         default:             return true;
     }
 }

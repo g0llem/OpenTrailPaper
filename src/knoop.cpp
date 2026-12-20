@@ -5,6 +5,7 @@
 #include <SD.h>
 #include <esp_heap_caps.h>
 #include <ctype.h>
+#include <stdlib.h>
 #include <math.h>
 #include <stdarg.h>
 #include <string.h>
@@ -46,7 +47,8 @@ bool netMissing = false;
 
 State st = State::Idle;
 char msg[96] = "";
-uint32_t builtSig = 0;                 // handtekening van het gebouwde route.txt
+uint32_t builtSig = 0;
+float builtTotalKm = 0;                 // handtekening van het gebouwde route.txt
 uint32_t nextCheckMs = 30000;          // pas 30 s na het opstarten beginnen
 
 // Werkgeheugen voor Dijkstra (PSRAM), lengte nN.
@@ -228,7 +230,11 @@ const char* turnWord(double t) {
 }
 
 // --- route.txt -------------------------------------------------------------------
+double startLat = 0, startLon = 0;
+bool haveStart = false;
+
 int readStops(uint16_t* stops, uint32_t& sig) {
+    haveStart = false;
     sdLock();
     File f = SD.open(KNOOP_ROUTE, FILE_READ);
     if (!f) { sdUnlock(); return -1; }
@@ -245,7 +251,25 @@ int readStops(uint16_t* stops, uint32_t& sig) {
         sig = (sig ^ (uint8_t)buf[i]) * 16777619u;
         if (buf[i] == '#') comment = true;
         if (buf[i] == '\n') comment = false;
-        if (comment || !isdigit((unsigned char)buf[i])) continue;
+        if (comment) continue;
+        // "@52.92490,6.70828": waar de route begint (van de telefoon). Dan
+        // hoeft er niet op GPS gewacht te worden en kiest hij het goede
+        // knooppunt met het eerste nummer, ook als je nog thuis bent.
+        if (buf[i] == '@') {
+            char* e1 = nullptr; char* e2 = nullptr;
+            double la = strtod(buf + i + 1, &e1);
+            if (e1 && *e1 == ',') {
+                double lo = strtod(e1 + 1, &e2);
+                if (e2 && la > 30 && la < 70 && lo > -20 && lo < 40) {
+                    startLat = la; startLon = lo; haveStart = true;
+                    for (char* q = buf + i; q < e2; ++q) sig = (sig ^ (uint8_t)*q) * 16777619u;
+                    i = (int)(e2 - buf) - 1;
+                    continue;
+                }
+            }
+            continue;
+        }
+        if (!isdigit((unsigned char)buf[i])) continue;
         long v = strtol(buf + i, nullptr, 10);
         while (i + 1 < n && isdigit((unsigned char)buf[i + 1])) ++i;
         if (v > 0 && v < 65536 && cnt < MAX_STOPS) stops[cnt++] = (uint16_t)v;
@@ -365,6 +389,7 @@ bool build(const uint16_t* stops, int nStops, double lat, double lon) {
     for (int i = 0; i < nCues; ++i) routes::addManeuver(cues[i].lat, cues[i].lon, cues[i].text);
     routes::finishManeuvers();           // toont "Start navigation?"
 
+    builtTotalKm = totalM / 1000.0f;
     setMsg(State::Built, "%d knooppunten, %.1f km", nStops, totalM / 1000.0f);
     return true;
 }
@@ -392,7 +417,8 @@ void tick() {
 
     RideState rs = g_state.snapshot();
     double lat, lon;
-    if (rs.gpsFix || rs.everHadFix) { lat = rs.latitude; lon = rs.longitude; }
+    if (haveStart) { lat = startLat; lon = startLon; }
+    else if (rs.gpsFix || rs.everHadFix) { lat = rs.latitude; lon = rs.longitude; }
     else if (rs.phoneFixValid) { lat = rs.phoneLat; lon = rs.phoneLon; }
     else {
         if (st != State::WaitingForFix) setMsg(State::WaitingForFix, "wacht op GPS-positie");
@@ -404,6 +430,61 @@ void tick() {
 }
 
 State state() { return st; }
+
+static bool ours() {
+    if (!routes::active()) return false;
+    const char* n = routes::activeName();
+    return n && strncmp(n, "knooppunten", 11) == 0;
+}
+
+bool live(uint16_t& next, float& nextM, float& totalKm) {
+    next = 0; nextM = -1; totalKm = builtTotalKm;
+    if (st != State::Built || !ours()) return false;
+    char instr[routes::MANEUVER_TEXT];
+    float d = 0;
+    if (routes::nextTurn(instr, sizeof(instr), d)) {
+        const char* p = strstr(instr, "Knooppunt ");
+        if (p) next = (uint16_t)atoi(p + 10);
+        nextM = d;
+    }
+    return true;
+}
+
+bool holdAwake() {
+    return st == State::Built && ours() && (routes::navPending() || routes::navActive());
+}
+
+bool looksLikeList(const char* t, uint32_t n) {
+    // Geen '<' (dus geen GPX/XML) en minstens twee getallen.
+    int nums = 0;
+    bool inNum = false;
+    for (uint32_t i = 0; i < n; ++i) {
+        char c = t[i];
+        if (c == '<') return false;
+        bool d = c >= '0' && c <= '9';
+        if (d && !inNum) ++nums;
+        inNum = d;
+    }
+    return nums >= 2;
+}
+
+bool saveRouteText(const char* t, uint32_t n) {
+    if (!ride_recorder::sdMounted() || usb_storage::hostActive()) return false;
+    sdLock();
+    SD.mkdir("/knooppunten");
+    SD.remove(KNOOP_ROUTE);
+    File f = SD.open(KNOOP_ROUTE, FILE_WRITE);
+    bool ok = false;
+    if (f) {
+        f.print("# Route van de telefoon\n");
+        ok = f.write((const uint8_t*)t, n) == n;
+        f.print("\n");
+        f.close();
+    }
+    sdUnlock();
+    if (ok) { nextCheckMs = millis(); diag::log("knoop: nieuwe route van de telefoon"); }
+    return ok;
+}
 const char* lastMessage() { return msg; }
 
 }  // namespace knoop

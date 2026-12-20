@@ -121,6 +121,11 @@ struct RideState {
     // build, which has no routes module.
     bool     routeActive = false;
     float    routeRemainingKm = 0.0f;
+    // Fietsdisplay knooppuntmodus (knoop.cpp), mirrored for the host build.
+    bool     knoopActive = false;   // a knooppunt route is loaded
+    uint16_t knoopNext = 0;         // number of the next knooppunt (0 = none)
+    float    knoopNextM = -1.0f;    // metres to it along the route (<0 unknown)
+    float    knoopTotalKm = 0.0f;   // whole route length
     // SdCardState, mirrored the same way for the status bar's "NO SD" chip.
     uint8_t  sdCard = SD_CARD_OK;
 

@@ -471,6 +471,18 @@ int main(int argc, char** argv) {
     ui_render_map(map, s, fb.data());
     emit("map.png");
 
+    // Fietsdisplay: knooppuntmodus, onderweg naar knooppunt 51.
+    {
+        RideState k = s;
+        k.knoopActive = true; k.knoopNext = 51; k.knoopNextM = 1840;
+        k.knoopTotalKm = 31.8f; k.routeActive = true; k.routeRemainingKm = 19.4f;
+        k.speedKmh = 18.6f; k.gpsFix = true;
+        MapScreenData km = map; km.showRemaining = true; km.remainingKm = 19.4f;
+        clearWhite(fb.data());
+        ui_render_map(km, k, fb.data());
+        emit("map_knoop.png");
+    }
+
     // No-map-coverage state (nothing downloaded for this position).
     {
         MapScreenData empty = map;

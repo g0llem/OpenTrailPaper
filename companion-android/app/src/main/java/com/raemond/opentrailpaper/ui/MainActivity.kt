@@ -16,6 +16,7 @@ import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import com.raemond.opentrailpaper.OpenTrailPaperApp
 import com.raemond.opentrailpaper.ble.BleManager
+import com.raemond.opentrailpaper.data.Knooppunten
 import com.raemond.opentrailpaper.data.Prefs
 import com.raemond.opentrailpaper.data.RouteImport
 import com.raemond.opentrailpaper.data.SyncAccounts
@@ -103,6 +104,7 @@ class MainActivity : ComponentActivity() {
                     requestBluetooth = { ask(bluetoothPermissions) },
                     openAppSettings = ::openAppSettings,
                 )
+                KnoopDialog(ble)
             }
         }
         handleImport(intent)
@@ -128,6 +130,21 @@ class MainActivity : ComponentActivity() {
         if (intent.action == Intent.ACTION_VIEW && SyncAccounts.isReturnLink(data)) {
             intent.data = null
             lifecycleScope.launch { SyncAccounts.handleCallback(data) }
+            return
+        }
+        // Fietsdisplay: a Fietsnetwerk route (or any text with knooppunt
+        // numbers) shared to the app, or a fietsnetwerk.nl link opened with it.
+        val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+        if (intent.action == Intent.ACTION_SEND && sharedText != null &&
+            IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) == null
+        ) {
+            intent.removeExtra(Intent.EXTRA_TEXT)
+            lifecycleScope.launch { Knooppunten.fromShared(sharedText) }
+            return
+        }
+        if (intent.action == Intent.ACTION_VIEW && data?.host?.endsWith("fietsnetwerk.nl") == true) {
+            intent.data = null
+            lifecycleScope.launch { Knooppunten.fromShared(data.toString()) }
             return
         }
         val uri = when (intent.action) {

@@ -32,4 +32,20 @@ enum class State : uint8_t { Idle, NoNetwork, WaitingForFix, Built, Failed };
 State state();
 const char* lastMessage();   // korte omschrijving van de laatste uitkomst
 
+// Live gegevens voor het scherm. false als de geladen route niet van ons is.
+//   next   = nummer van het volgende knooppunt (0 als nog onbekend)
+//   nextM  = meters tot dat knooppunt langs de route (<0 als onbekend)
+//   totalKm= lengte van de hele route
+bool live(uint16_t& next, float& nextM, float& totalKm);
+
+// Route als tekst ("56 50 51 ...") opslaan als /knooppunten/route.txt — voor
+// een route die van de telefoon komt. tick() bouwt hem binnen 5 s.
+bool saveRouteText(const char* text, uint32_t len);
+
+// Is dit (de inhoud van een route-upload) een knooppuntenlijst i.p.v. GPX?
+bool looksLikeList(const char* text, uint32_t len);
+
+// Apparaat wakker houden: er staat een knooppuntroute klaar.
+bool holdAwake();
+
 }  // namespace knoop
