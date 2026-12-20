@@ -17,6 +17,7 @@
 #include "rtc_clock.h"
 #include "settings.h"
 #include "routes.h"
+#include "knoop.h"   // fietsdisplay: knooppuntmodus
 #include "segments.h"
 #include "ble_sensors.h"
 #include "ble_server.h"
@@ -694,6 +695,7 @@ void loop() {
     crash_report::tick();
     memfault_service::tick();
     workout_service::tick();   // pause-at-block-boundary mode
+    knoop::tick();             // fietsdisplay: route uit /knooppunten/route.txt
     // The 1 s cadence, but woken early to scan /workouts or load a workout
     // the rider tapped on the picker (SD work kept off the UI task).
     workout_service::serviceFor(1000);
