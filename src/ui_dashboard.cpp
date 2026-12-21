@@ -2102,6 +2102,15 @@ void renderListScreen(uint8_t* fb) {
                 routeFileCount =
                     sd && routeFiles ? routes::list(routeFiles, kRouteListMax)
                                      : 0;
+                // Fietsdisplay: the GPX the knooppunt route is drawn from is
+                // not a route to pick (it has no knooppunt cues); hide it.
+                for (int k = 0; k < routeFileCount; ++k) {
+                    if (strcasecmp(routeFiles[k], "knooppunten.gpx") == 0) {
+                        for (int m = k + 1; m < routeFileCount; ++m)
+                            memcpy(routeFiles[m - 1], routeFiles[m], routes::MAX_NAME);
+                        --routeFileCount; --k;
+                    }
+                }
                 listedWithCard = sd;
                 listStale = false;
             }
