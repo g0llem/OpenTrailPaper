@@ -3542,7 +3542,9 @@ void task(void*) {
         // it awake (and for the idle timeout after you stop).
         {
             RideState now = g_state.snapshot();
-            if (now.gpsFix && now.speedKmh > 3.0f) lastActivityMs = millis();
+            // Fietsdisplay: 6 km/h, not 3 — a receiver on a windowsill wanders at
+            // 1–4 km/h and kept the device awake all night.
+            if (now.gpsFix && now.speedKmh > 6.0f) lastActivityMs = millis();
             // And without a fix: an accelerometer knows the bike is moving in a
             // tunnel, under trees, or before the receiver has locked — all
             // places the idle timeout could otherwise switch the device off
@@ -3722,11 +3724,16 @@ void task(void*) {
         // while recording, navigating, moving, a phone is connected, or the
         // stopwatch is running (powering off would throw its time away).
         // Wake with BOOT.
+        //
+        // Fietsdisplay: "quiet" means no movement and no touch or button for
+        // AUTO_SLEEP_MS (10 min) — then it goes off even while navigating,
+        // recording or with the phone connected. Left on a windowsill with a
+        // route started it otherwise ran the battery flat overnight. A ride
+        // in progress is saved by shutdownDevice(); BOOT wakes it and the
+        // knooppunt route is rebuilt from route.txt.
         if (autoSleepEnabled && millis() - lastActivityMs > AUTO_SLEEP_MS &&
-            !ride_recorder::isRecording() && !routes::navActive() &&
             !stopwatch.running && !segMatcher.busy() &&
-            !ble_server::isPhoneConnected() && !ble_server::linkPending() &&
-            !knoop::holdAwake()) {
+            !ble_server::linkPending()) {
             uint8_t* fb = epdc_framebuffer();
             shutdownDevice(fb, "auto-sleep (idle timeout)");   // does not return
         }
