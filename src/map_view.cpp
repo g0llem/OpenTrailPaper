@@ -1149,8 +1149,10 @@ void drawApproach(const MapScreenData& map, uint8_t* fb) {
     if (len < 30) return;
     float ux = dx / len, uy = dy / len;
     if (len > 1200) len = 1200;
-    for (float t = 26; t + 14 < len - 20; t += 26) {
-        thickSegment(x0 + ux * t, y0 + uy * t, x0 + ux * (t + 14), y0 + uy * (t + 14), 5, 0x00, fb);
+    for (float t = 30; t + 16 < len - 24; t += 30) {
+        float ax = x0 + ux * t, ay = y0 + uy * t, bx = x0 + ux * (t + 16), by = y0 + uy * (t + 16);
+        thickSegment(ax, ay, bx, by, 11, 0xFF, fb);   // white halo: readable over roads and the route
+        thickSegment(ax, ay, bx, by, 6, 0x00, fb);
     }
 }
 
@@ -1188,8 +1190,8 @@ void renderMapTop(const MapScreenData& map, uint8_t* fb) {
     }
 
     if (map.routeArrows && map.route && map.routePointCount > 1) drawRouteArrows(map, fb);
-    if (map.knoopApproach) drawApproach(map, fb);
     drawKnoopMarks(map, fb);
+    if (map.knoopApproach) drawApproach(map, fb);
 
     // Names over the roads and route, under the POIs.
     drawStreetNames(map, fb);

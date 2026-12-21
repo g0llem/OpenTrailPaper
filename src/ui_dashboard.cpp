@@ -1919,6 +1919,17 @@ void drawNavBanner(uint8_t* fb, float onlyWithinM) {
     char instr[routes::MANEUVER_TEXT];
     float dist = 0;
     if (routes::nextTurn(instr, sizeof(instr), dist)) {
+        // Fietsdisplay: still on the way to the first knooppunt — the route's
+        // own distance is 0 there (not on the line yet); show the real one.
+        {
+            RideState ks = g_state.snapshot();
+            if (ks.knoopActive && (ks.gpsFix || ks.phoneFixValid)) {
+                double tlat, tlon; float dm;
+                double plat = ks.gpsFix ? ks.latitude : ks.phoneLat;
+                double plon = ks.gpsFix ? ks.longitude : ks.phoneLon;
+                if (knoop::approach(plat, plon, routes::progressIndex(), tlat, tlon, dm)) dist = dm;
+            }
+        }
         if (onlyWithinM > 0 && dist > onlyWithinM) return;
         ui_render_nav_banner(instr, dist, g_state.snapshot().useMiles, fb);
         bandDrawnThisFrame = true;
