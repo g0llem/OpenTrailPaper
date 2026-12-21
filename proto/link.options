@@ -67,3 +67,4 @@ otp.link.MeshChannel.psk              max_size:32
 otp.link.MeshChannels.channels        max_count:8
 otp.link.MeshRegion.name              max_size:16
 otp.link.MeshRegions.regions          max_count:25
+otp.link.KnoopCue.text               max_size:64

@@ -109,7 +109,13 @@ fun KnoopDialog(ble: BleManager) {
             ) { Text("Naar fietsdisplay") }
         },
         dismissButton = {
-            TextButton(onClick = { Knooppunten.dismiss() }) { Text("Sluiten") }
+            androidx.compose.foundation.layout.Row {
+                TextButton(onClick = {
+                    com.raemond.opentrailpaper.data.KnoopVoice.cue(
+                        context, "Knooppunt 54: linksaf naar 77", 150, 2)
+                }) { Text("Test geluid") }
+                TextButton(onClick = { Knooppunten.dismiss() }) { Text("Sluiten") }
+            }
         },
     )
 }

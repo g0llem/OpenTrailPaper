@@ -153,6 +153,9 @@ PB_BIND(otp_link_MediaMeta, otp_link_MediaMeta, AUTO)
 PB_BIND(otp_link_MediaClear, otp_link_MediaClear, AUTO)
 
 
+PB_BIND(otp_link_KnoopCue, otp_link_KnoopCue, AUTO)
+
+
 PB_BIND(otp_link_MediaCommand, otp_link_MediaCommand, AUTO)
 
 

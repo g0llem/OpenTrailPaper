@@ -2292,8 +2292,10 @@ void ui_render_nav_banner(const char* instruction, float distanceM,
     epd_fill_rect({0, top, W, h}, 0x00, fb);   // inverted band
 
     // Direction arrow inferred from the instruction text.
-    bool left = strstr(instruction, "left") || strstr(instruction, "Left");
-    bool right = strstr(instruction, "right") || strstr(instruction, "Right");
+    bool left = strstr(instruction, "left") || strstr(instruction, "Left") ||
+                strstr(instruction, "links");    // fietsdisplay: Dutch knooppunt cues
+    bool right = strstr(instruction, "right") || strstr(instruction, "Right") ||
+                 strstr(instruction, "rechts");
     int ax = 60, ay = top + 60;
     if (left || right) {
         // Turn arrow: a stem that sweeps through a quarter-circle into the head,

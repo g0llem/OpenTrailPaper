@@ -189,6 +189,7 @@ message DeviceMsg {
     AgnssInfo agnss_info = 120;
 
     SegmentsInfo segments = 130;         // reply to GetSegments, and pushed ahead of a TARGET_SEGMENTS TransferDone
+    KnoopCue knoop_cue = 140;            // fietsdisplay: a knooppunt ahead, for the phone to chime and speak
   }
 }
 
@@ -654,6 +655,15 @@ message MediaMeta {
 }
 
 message MediaClear {}
+
+// Fietsdisplay (fork): pushed while navigating a knooppunt route as the rider
+// nears a knooppunt (kind 0, ~150 m), reaches it (kind 1), or when the rider
+// taps the turn banner to hear it (kind 2, test).
+message KnoopCue {
+  string text = 1;     // e.g. "Knooppunt 54: linksaf naar 77"
+  uint32 dist_m = 2;   // metres to it along the route
+  uint32 kind = 3;
+}
 
 message MediaCommand {
   MediaCmd cmd = 1;

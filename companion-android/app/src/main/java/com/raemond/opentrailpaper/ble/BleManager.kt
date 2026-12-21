@@ -4767,6 +4767,9 @@ class BleManager(
             DeviceMsg.BodyCase.MEDIA_TRACK -> deviceMediaTrack = m.mediaTrack
             // A device button with no AMS behind it: this phone's player acts.
             DeviceMsg.BodyCase.MEDIA_COMMAND -> mediaRemote.handleCommand(m.mediaCommand.cmdValue)
+            // Fietsdisplay: a knooppunt ahead — chime and speak it.
+            DeviceMsg.BodyCase.KNOOP_CUE -> com.raemond.opentrailpaper.data.KnoopVoice.cue(
+                app, m.knoopCue.text, m.knoopCue.distM, m.knoopCue.kind)
             DeviceMsg.BodyCase.WORKOUT_STATUS -> workoutStatus = LinkCodec.workoutStatus(m.workoutStatus)
             DeviceMsg.BodyCase.SEGMENTS -> onSegmentsInfo(m.segments)
             DeviceMsg.BodyCase.SENSOR_LIST -> publishSensors(m.sensorList.sensorsList.mapNotNull(LinkCodec::sensor))

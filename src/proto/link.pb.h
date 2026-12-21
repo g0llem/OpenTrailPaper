@@ -585,7 +585,7 @@ typedef struct _otp_link_GetMapLayers {
 } otp_link_GetMapLayers;
 
 typedef struct _otp_link_MapLayers {
-    uint32_t mask; /* b0 bike routes, b1 cycleways & lanes, b2 water, b3 toilets, b4 repair, b5 bike shops */
+    uint32_t mask; /* b0 bike routes, b1 cycleways & lanes, b2 water, b3 toilets, b4 repair, b5 bike shops, b6 street names */
 } otp_link_MapLayers;
 
 typedef struct _otp_link_GetDash {
@@ -611,6 +611,15 @@ typedef struct _otp_link_MediaMeta {
 typedef struct _otp_link_MediaClear {
     char dummy_field;
 } otp_link_MediaClear;
+
+/* Fietsdisplay (fork): pushed while navigating a knooppunt route as the rider
+ nears a knooppunt (kind 0, ~150 m), reaches it (kind 1), or when the rider
+ taps the turn banner to hear it (kind 2, test). */
+typedef struct _otp_link_KnoopCue {
+    char text[64]; /* e.g. "Knooppunt 54: linksaf naar 77" */
+    uint32_t dist_m; /* metres to it along the route */
+    uint32_t kind;
+} otp_link_KnoopCue;
 
 typedef struct _otp_link_MediaCommand {
     otp_link_MediaCmd cmd;
@@ -923,6 +932,7 @@ typedef struct _otp_link_DeviceMsg {
         otp_link_MeshQueued mesh_queued; /* reply to a send */
         otp_link_AgnssInfo agnss_info;
         otp_link_SegmentsInfo segments; /* reply to GetSegments, and pushed ahead of a TARGET_SEGMENTS TransferDone */
+        otp_link_KnoopCue knoop_cue; /* fietsdisplay: a knooppunt ahead, for the phone to chime and speak */
     } body;
 } otp_link_DeviceMsg;
 
@@ -1071,6 +1081,7 @@ extern "C" {
 
 
 
+
 #define otp_link_MediaCommand_cmd_ENUMTYPE otp_link_MediaCmd
 
 
@@ -1158,6 +1169,7 @@ extern "C" {
 #define otp_link_DashConfig_init_default         {""}
 #define otp_link_MediaMeta_init_default          {0, 0, 0, "", "", ""}
 #define otp_link_MediaClear_init_default         {0}
+#define otp_link_KnoopCue_init_default           {"", 0, 0}
 #define otp_link_MediaCommand_init_default       {_otp_link_MediaCmd_MIN}
 #define otp_link_MediaTrack_init_default         {"", "", ""}
 #define otp_link_WorkoutCommand_init_default     {_otp_link_WorkoutOp_MIN, 0, 0, ""}
@@ -1238,6 +1250,7 @@ extern "C" {
 #define otp_link_DashConfig_init_zero            {""}
 #define otp_link_MediaMeta_init_zero             {0, 0, 0, "", "", ""}
 #define otp_link_MediaClear_init_zero            {0}
+#define otp_link_KnoopCue_init_zero              {"", 0, 0}
 #define otp_link_MediaCommand_init_zero          {_otp_link_MediaCmd_MIN}
 #define otp_link_MediaTrack_init_zero            {"", "", ""}
 #define otp_link_WorkoutCommand_init_zero        {_otp_link_WorkoutOp_MIN, 0, 0, ""}
@@ -1443,6 +1456,9 @@ extern "C" {
 #define otp_link_MediaMeta_title_tag             4
 #define otp_link_MediaMeta_artist_tag            5
 #define otp_link_MediaMeta_album_tag             6
+#define otp_link_KnoopCue_text_tag               1
+#define otp_link_KnoopCue_dist_m_tag             2
+#define otp_link_KnoopCue_kind_tag               3
 #define otp_link_MediaCommand_cmd_tag            1
 #define otp_link_MediaTrack_title_tag            1
 #define otp_link_MediaTrack_artist_tag           2
@@ -1630,6 +1646,7 @@ extern "C" {
 #define otp_link_DeviceMsg_mesh_queued_tag       108
 #define otp_link_DeviceMsg_agnss_info_tag        120
 #define otp_link_DeviceMsg_segments_tag          130
+#define otp_link_DeviceMsg_knoop_cue_tag         140
 
 /* Struct field encoding specification for nanopb */
 #define otp_link_PhoneMsg_FIELDLIST(X, a) \
@@ -1728,7 +1745,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,mesh_regions,body.mesh_regions), 106) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,mesh_changed,body.mesh_changed), 107) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,mesh_queued,body.mesh_queued), 108) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (body,agnss_info,body.agnss_info), 120) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (body,segments,body.segments), 130)
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,segments,body.segments), 130) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (body,knoop_cue,body.knoop_cue), 140)
 #define otp_link_DeviceMsg_CALLBACK NULL
 #define otp_link_DeviceMsg_DEFAULT NULL
 #define otp_link_DeviceMsg_body_hello_MSGTYPE otp_link_DeviceHello
@@ -1761,6 +1779,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (body,segments,body.segments), 130)
 #define otp_link_DeviceMsg_body_mesh_queued_MSGTYPE otp_link_MeshQueued
 #define otp_link_DeviceMsg_body_agnss_info_MSGTYPE otp_link_AgnssInfo
 #define otp_link_DeviceMsg_body_segments_MSGTYPE otp_link_SegmentsInfo
+#define otp_link_DeviceMsg_body_knoop_cue_MSGTYPE otp_link_KnoopCue
 
 #define otp_link_Result_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UENUM,    code,              1) \
@@ -2140,6 +2159,13 @@ X(a, STATIC,   SINGULAR, STRING,   album,             6)
 #define otp_link_MediaClear_CALLBACK NULL
 #define otp_link_MediaClear_DEFAULT NULL
 
+#define otp_link_KnoopCue_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, STRING,   text,              1) \
+X(a, STATIC,   SINGULAR, UINT32,   dist_m,            2) \
+X(a, STATIC,   SINGULAR, UINT32,   kind,              3)
+#define otp_link_KnoopCue_CALLBACK NULL
+#define otp_link_KnoopCue_DEFAULT NULL
+
 #define otp_link_MediaCommand_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UENUM,    cmd,               1)
 #define otp_link_MediaCommand_CALLBACK NULL
@@ -2455,6 +2481,7 @@ extern const pb_msgdesc_t otp_link_GetDash_msg;
 extern const pb_msgdesc_t otp_link_DashConfig_msg;
 extern const pb_msgdesc_t otp_link_MediaMeta_msg;
 extern const pb_msgdesc_t otp_link_MediaClear_msg;
+extern const pb_msgdesc_t otp_link_KnoopCue_msg;
 extern const pb_msgdesc_t otp_link_MediaCommand_msg;
 extern const pb_msgdesc_t otp_link_MediaTrack_msg;
 extern const pb_msgdesc_t otp_link_WorkoutCommand_msg;
@@ -2537,6 +2564,7 @@ extern const pb_msgdesc_t otp_link_SegmentsInfo_msg;
 #define otp_link_DashConfig_fields &otp_link_DashConfig_msg
 #define otp_link_MediaMeta_fields &otp_link_MediaMeta_msg
 #define otp_link_MediaClear_fields &otp_link_MediaClear_msg
+#define otp_link_KnoopCue_fields &otp_link_KnoopCue_msg
 #define otp_link_MediaCommand_fields &otp_link_MediaCommand_msg
 #define otp_link_MediaTrack_fields &otp_link_MediaTrack_msg
 #define otp_link_WorkoutCommand_fields &otp_link_WorkoutCommand_msg
@@ -2588,6 +2616,7 @@ extern const pb_msgdesc_t otp_link_SegmentsInfo_msg;
 #define otp_link_GetSegments_size                0
 #define otp_link_GetSettings_size                0
 #define otp_link_Hello_size                      116
+#define otp_link_KnoopCue_size                   77
 #define otp_link_Lap_size                        30
 #define otp_link_ListRequest_size                2
 #define otp_link_LiveFrame_size                  616

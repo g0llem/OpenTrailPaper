@@ -105,6 +105,12 @@ std::atomic<uint32_t> helloEpoch{0};
 
 std::atomic<uint32_t> pushMask{0};
 std::atomic<uint8_t> pendingMediaCmd{0};
+// Fietsdisplay knooppunt cue mailbox: the UI task writes, the link task sends.
+portMUX_TYPE knoopMux = portMUX_INITIALIZER_UNLOCKED;
+char knoopText[64];
+uint32_t knoopDist = 0, knoopKind = 0;
+bool knoopPending = false;
+
 
 // --- Link task side -------------------------------------------------------
 otp_link_PhoneMsg* inMsg = nullptr;     // PSRAM: decoded request
@@ -1943,6 +1949,24 @@ void servicePushes() {
         msg(0, otp_link_DeviceMsg_mesh_changed_tag);
         send();
     }
+    {
+        bool have = false;
+        otp_link_KnoopCue kc = otp_link_KnoopCue_init_zero;
+        portENTER_CRITICAL(&knoopMux);
+        if (knoopPending) {
+            knoopPending = false;
+            have = true;
+            strncpy(kc.text, knoopText, sizeof(kc.text) - 1);
+            kc.dist_m = knoopDist;
+            kc.kind = knoopKind;
+        }
+        portEXIT_CRITICAL(&knoopMux);
+        if (have) {
+            msg(0, otp_link_DeviceMsg_knoop_cue_tag).body.knoop_cue = kc;
+            send();
+            diag::log("knoop: melding naar telefoon (%u): %s", (unsigned)kc.kind, kc.text);
+        }
+    }
     if (mc && S.mediaHandler) {
         msg(0, otp_link_DeviceMsg_media_command_tag).body.media_command.cmd = (otp_link_MediaCmd)mc;
         send();
@@ -2088,6 +2112,16 @@ bool active() {
 }
 
 void push(uint32_t what) { pushMask.fetch_or(what); }
+
+void pushKnoopCue(const char* text, uint32_t distM, uint32_t kind) {
+    portENTER_CRITICAL(&knoopMux);
+    strncpy(knoopText, text, sizeof(knoopText) - 1);
+    knoopText[sizeof(knoopText) - 1] = 0;
+    knoopDist = distM;
+    knoopKind = kind;
+    knoopPending = true;
+    portEXIT_CRITICAL(&knoopMux);
+}
 
 void pushMediaCommand(uint8_t cmd) { pendingMediaCmd = cmd; }
 

@@ -43,5 +43,8 @@ void push(uint32_t what);
 // A device media button with no AMS to take it: the app should act
 // (sent only to an app that lists FEATURE_MEDIA_COMMAND_HANDLER).
 void pushMediaCommand(uint8_t cmd);
+// Fietsdisplay: a knooppunt cue for the phone to chime and speak (any task).
+// kind 0 = approaching, 1 = arriving, 2 = test (banner tapped).
+void pushKnoopCue(const char* text, uint32_t distM, uint32_t kind);
 
 }  // namespace phone_link

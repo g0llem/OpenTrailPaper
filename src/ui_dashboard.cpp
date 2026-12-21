@@ -894,6 +894,13 @@ void handleTap(int x, int y) {
         return;
     }
 
+    // Fietsdisplay: on a knooppunt route the banner tap sends this cue to the
+    // phone (chime + speech), to try the sound without riding.
+    if (routes::navActive() && inRect(kNavBanner, x, y) &&
+        (screen == SCREEN_DASH || screen == SCREEN_MAP) && knoop::testCue()) {
+        noteActivity();
+        return;
+    }
     if (routes::navActive() && inRect(kNavBanner, x, y) &&
         (screen == SCREEN_DASH || screen == SCREEN_MAP)) {
         directionsFrom = screen;
@@ -4070,6 +4077,7 @@ void task(void*) {
             s.routeActive = routes::active();
             s.routeRemainingKm = routes::remainingKm();
             s.knoopActive = knoop::live(s.knoopNext, s.knoopNextM, s.knoopTotalKm);
+            knoop::announce();
             // On the way to the first knooppunt: its number and the distance
             // as the crow flies, until it is reached.
             if (s.knoopActive && (s.gpsFix || s.phoneFixValid)) {

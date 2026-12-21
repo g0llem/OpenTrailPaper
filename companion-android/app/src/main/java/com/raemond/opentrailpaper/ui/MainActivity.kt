@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.raemond.opentrailpaper.data.KnoopVoice.init(this)
         enableEdgeToEdge()
         refreshPermissions()
 

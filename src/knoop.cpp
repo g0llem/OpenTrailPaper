@@ -1,5 +1,6 @@
 // Knooppuntmodus, stap A: route uit /knooppunten/route.txt. Zie knoop.h.
 #include "knoop.h"
+#include "link.h"
 
 #include <Arduino.h>
 #include <SD.h>
@@ -538,6 +539,39 @@ bool approach(double lat, double lon, int progressIdx,
     // Aangekomen bij het eerste knooppunt, of al een stuk de route op.
     if (distM < 30 || progressIdx > 5) { firstReached = true; return false; }
     tLat = firstLat; tLon = firstLon;
+    return true;
+}
+
+static char cueSeen[routes::MANEUVER_TEXT] = "";
+static bool saidNear = false, saidAt = false;
+constexpr float NEAR_M = 150, AT_M = 25;
+
+void announce() {
+    if (st != State::Built || !ours() || !routes::navActive()) return;
+    char instr[routes::MANEUVER_TEXT];
+    float d = 0;
+    if (!routes::nextTurn(instr, sizeof(instr), d)) return;
+    if (strcmp(instr, cueSeen) != 0) {            // volgende knooppunt
+        strncpy(cueSeen, instr, sizeof(cueSeen) - 1);
+        saidNear = saidAt = false;
+        // Al dichtbij bij het wisselen (knooppunten vlak na elkaar): niet
+        // eerst "nadert" en meteen "bij" — alleen wat nog klopt.
+    }
+    if (!saidAt && d <= AT_M) {
+        saidAt = saidNear = true;
+        phone_link::pushKnoopCue(instr, (uint32_t)d, 1);
+    } else if (!saidNear && d <= NEAR_M) {
+        saidNear = true;
+        phone_link::pushKnoopCue(instr, (uint32_t)d, 0);
+    }
+}
+
+bool testCue() {
+    if (st != State::Built || !ours()) return false;
+    char instr[routes::MANEUVER_TEXT];
+    float d = 0;
+    if (!routes::nextTurn(instr, sizeof(instr), d)) return false;
+    phone_link::pushKnoopCue(instr, (uint32_t)(d > 0 ? d : 0), 2);
     return true;
 }
 
