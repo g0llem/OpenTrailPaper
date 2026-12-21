@@ -3542,9 +3542,7 @@ void task(void*) {
         // it awake (and for the idle timeout after you stop).
         {
             RideState now = g_state.snapshot();
-            // Fietsdisplay: 6 km/h, not 3 — a receiver on a windowsill wanders at
-            // 1–4 km/h and kept the device awake all night.
-            if (now.gpsFix && now.speedKmh > 6.0f) lastActivityMs = millis();
+            if (now.gpsFix && now.speedKmh > 3.0f) lastActivityMs = millis();
             // And without a fix: an accelerometer knows the bike is moving in a
             // tunnel, under trees, or before the receiver has locked — all
             // places the idle timeout could otherwise switch the device off
