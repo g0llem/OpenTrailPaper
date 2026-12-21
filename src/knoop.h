@@ -67,6 +67,13 @@ bool available(char* title, size_t cap, int& nStops);
 // De rijder kiest hem in het menu: binnen een paar seconden bouwen.
 void requestLoad();
 
+// Routebibliotheek (/knooppunten/routes): elke route van de telefoon wordt
+// bewaard; het menu Navigate toont ze.
+int libraryCount();
+bool libraryEntry(int i, char* name, size_t cap, int& nStops, bool& loop);
+bool loadLibrary(int i, bool reversed);   // naar route.txt en laden
+bool deleteLibrary(int i);
+
 // Apparaat wakker houden: er staat een knooppuntroute klaar.
 bool holdAwake();
 

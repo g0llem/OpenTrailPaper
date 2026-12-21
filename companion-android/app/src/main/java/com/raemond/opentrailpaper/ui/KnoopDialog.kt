@@ -63,6 +63,15 @@ fun KnoopDialog(ble: BleManager) {
                 }
                 Text(info)
                 Spacer(Modifier.height(8.dp))
+                // The name it gets in the list on the T5.
+                OutlinedTextField(
+                    value = pending.title,
+                    onValueChange = { Knooppunten.update(pending.copy(title = it.take(45))) },
+                    label = { Text("Naam op het fietsdisplay") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = pending.numbers,
                     onValueChange = { Knooppunten.update(pending.copy(numbers = it)) },

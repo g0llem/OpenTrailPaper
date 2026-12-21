@@ -689,6 +689,199 @@ void requestLoad() {
     nextCheckMs = millis();
 }
 
+// ---- Routebibliotheek: /knooppunten/routes/<naam>.txt --------------------
+#define KNOOP_LIB KNOOP_DIR "/routes"
+struct LibEntry { char file[64]; char name[48]; uint8_t n; bool loop; };
+constexpr int MAX_LIB = 40;
+static LibEntry* lib = nullptr;
+static int nLib = 0;
+static bool libDirty = true;
+
+static void slugFor(const char* title, char* out, size_t cap) {
+    size_t k = 0;
+    for (const char* p = title; *p && k + 5 < cap && k < 40; ++p) {
+        char c = *p;
+        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+        if (ok) out[k++] = c;
+        else if (k && out[k - 1] != '_') out[k++] = '_';
+    }
+    while (k && out[k - 1] == '_') --k;
+    if (!k) { strcpy(out, "route"); k = 5; }
+    out[k] = 0;
+}
+
+// Naam, aantal knooppunten en rondje-of-niet uit de tekst van een route.
+static void describe(const char* t, int n, char* name, size_t cap, int& cnt, bool& loop) {
+    name[0] = 0; cnt = 0; loop = false;
+    int first = -1, last = -1;
+    bool comment = false;
+    for (int i = 0; i < n; ++i) {
+        if (t[i] == '#') {
+            comment = true;
+            int j = i + 1; while (j < n && t[j] == ' ') ++j;
+            char tmp[48]; size_t k = 0;
+            while (j < n && t[j] != '\n' && t[j] != '\r' && k < sizeof(tmp) - 1) tmp[k++] = t[j++];
+            tmp[k] = 0;
+            if (k && strcmp(tmp, "Route van de telefoon") != 0) snprintf(name, cap, "%s", tmp);
+        }
+        if (t[i] == '\n') comment = false;
+        if (comment) continue;
+        if (t[i] == '@') { while (i < n && t[i] != ' ' && t[i] != '\n') ++i; continue; }
+        if (t[i] >= '0' && t[i] <= '9') {
+            int v = 0;
+            while (i < n && t[i] >= '0' && t[i] <= '9') v = v * 10 + (t[i++] - '0');
+            if (first < 0) first = v;
+            last = v; ++cnt;
+        }
+    }
+    loop = cnt >= 3 && first == last;
+    if (!name[0]) snprintf(name, cap, "Knooppuntroute");
+}
+
+static int readFile(const char* path, char* buf, int cap) {
+    File f = SD.open(path, FILE_READ);
+    if (!f) return -1;
+    int n = f.read((uint8_t*)buf, cap - 1);
+    f.close();
+    if (n < 0) n = 0;
+    buf[n] = 0;
+    return n;
+}
+
+static bool writeFile(const char* path, const char* t, int n) {
+    SD.remove(path);
+    File f = SD.open(path, FILE_WRITE);
+    if (!f) return false;
+    bool ok = f.write((const uint8_t*)t, n) == (size_t)n;
+    f.close();
+    return ok;
+}
+
+// In de bibliotheek zetten (of bijwerken) onder de naam van de route.
+static void addToLibrary(const char* t, int n) {
+    char name[48]; int cnt; bool loop;
+    describe(t, n, name, sizeof(name), cnt, loop);
+    if (cnt < 2) return;
+    char slug[48], path[96];
+    slugFor(name, slug, sizeof(slug));
+    snprintf(path, sizeof(path), "%s/%s.txt", KNOOP_LIB, slug);
+    SD.mkdir(KNOOP_DIR);
+    SD.mkdir(KNOOP_LIB);
+    writeFile(path, t, n);
+    libDirty = true;
+}
+
+static void scanLibrary() {
+    if (!libDirty) return;
+    if (!ride_recorder::sdMounted() || usb_storage::hostActive()) return;
+    if (!lib) lib = (LibEntry*)psram(MAX_LIB * sizeof(LibEntry));
+    if (!lib) return;
+    libDirty = false;
+    nLib = 0;
+    char buf[520];
+    sdLock();
+    // Eenmalig: de route.txt van vóór de bibliotheek erin zetten.
+    if (!SD.exists(KNOOP_LIB)) {
+        int n = readFile(KNOOP_ROUTE, buf, sizeof(buf));
+        if (n > 0) addToLibrary(buf, n);
+        libDirty = false;
+    }
+    File dir = SD.open(KNOOP_LIB);
+    if (dir) {
+        for (File e = dir.openNextFile(); e && nLib < MAX_LIB; e = dir.openNextFile()) {
+            const char* fn = e.name();
+            const char* base = strrchr(fn, '/'); base = base ? base + 1 : fn;
+            size_t L = strlen(base);
+            if (!e.isDirectory() && L > 4 && strcasecmp(base + L - 4, ".txt") == 0) {
+                int n = e.read((uint8_t*)buf, sizeof(buf) - 1);
+                if (n > 0) {
+                    buf[n] = 0;
+                    LibEntry& le = lib[nLib];
+                    snprintf(le.file, sizeof(le.file), "%s", base);
+                    int cnt; bool loop;
+                    describe(buf, n, le.name, sizeof(le.name), cnt, loop);
+                    le.n = (uint8_t)(cnt > 255 ? 255 : cnt);
+                    le.loop = loop;
+                    if (cnt >= 2) ++nLib;
+                }
+            }
+            e.close();
+        }
+        dir.close();
+    }
+    sdUnlock();
+    // op naam
+    for (int i = 1; i < nLib; ++i)
+        for (int j = i; j > 0 && strcasecmp(lib[j - 1].name, lib[j].name) > 0; --j) {
+            LibEntry t = lib[j]; lib[j] = lib[j - 1]; lib[j - 1] = t;
+        }
+}
+
+int libraryCount() { scanLibrary(); return nLib; }
+
+bool libraryEntry(int i, char* name, size_t cap, int& nStops, bool& loop) {
+    if (i < 0 || i >= nLib || !lib) return false;
+    snprintf(name, cap, "%s", lib[i].name);
+    nStops = lib[i].n; loop = lib[i].loop;
+    return true;
+}
+
+bool loadLibrary(int i, bool reversed) {
+    if (i < 0 || i >= nLib || !lib) return false;
+    if (!ride_recorder::sdMounted() || usb_storage::hostActive()) return false;
+    char path[96], buf[520], out[560];
+    snprintf(path, sizeof(path), "%s/%s", KNOOP_LIB, lib[i].file);
+    sdLock();
+    int n = readFile(path, buf, sizeof(buf));
+    if (n <= 0) { sdUnlock(); return false; }
+    int len = 0;
+    if (!reversed) {
+        memcpy(out, buf, n); len = n;
+    } else {
+        // Commentaar houden; bij een rondje ook het startpunt (zelfde knooppunt);
+        // de nummers achterstevoren.
+        uint16_t nums[MAX_STOPS]; int k = 0;
+        for (int p = 0; p < n; ++p) {
+            if (buf[p] == '#') {             // naam komt hieronder opnieuw
+                int q = p; while (q < n && buf[q] != '\n') ++q;
+                p = q; continue;
+            }
+            if (buf[p] == '@') {
+                int q = p; while (q < n && buf[q] != '\n' && buf[q] != ' ') ++q;
+                if (lib[i].loop) len += snprintf(out + len, sizeof(out) - len, "%.*s\n", q - p, buf + p);
+                p = q; continue;
+            }
+            if (buf[p] >= '0' && buf[p] <= '9' && k < MAX_STOPS) {
+                int v = 0;
+                while (p < n && buf[p] >= '0' && buf[p] <= '9') v = v * 10 + (buf[p++] - '0');
+                nums[k++] = (uint16_t)v; --p;
+            }
+        }
+        len += snprintf(out + len, sizeof(out) - len, "# %s (andersom)\n", lib[i].name);
+        for (int q = k - 1; q >= 0 && len < (int)sizeof(out) - 6; --q)
+            len += snprintf(out + len, sizeof(out) - len, "%u ", nums[q]);
+        len += snprintf(out + len, sizeof(out) - len, "\n");
+    }
+    bool ok = writeFile(KNOOP_ROUTE, out, len);
+    sdUnlock();
+    if (!ok) return false;
+    diag::log("knoop: route uit bibliotheek: %s%s", lib[i].name, reversed ? " (andersom)" : "");
+    requestLoad();
+    return true;
+}
+
+bool deleteLibrary(int i) {
+    if (i < 0 || i >= nLib || !lib) return false;
+    if (!ride_recorder::sdMounted() || usb_storage::hostActive()) return false;
+    char path[96];
+    snprintf(path, sizeof(path), "%s/%s", KNOOP_LIB, lib[i].file);
+    sdLock();
+    bool ok = SD.remove(path);
+    sdUnlock();
+    libDirty = true;
+    return ok;
+}
+
 bool holdAwake() {
     return st == State::Built && ours() && (routes::navPending() || routes::navActive());
 }
@@ -720,6 +913,7 @@ bool saveRouteText(const char* t, uint32_t n) {
         f.print("\n");
         f.close();
     }
+    if (ok) addToLibrary(t, (int)n);
     sdUnlock();
     if (ok) { wantLoad = true; nextCheckMs = millis(); diag::log("knoop: nieuwe route van de telefoon"); }
     return ok;

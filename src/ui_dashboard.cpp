@@ -66,7 +66,7 @@ size_t fbSize = 0;
 enum Screen { SCREEN_DASH, SCREEN_MAP, SCREEN_SUMMARY, SCREEN_MENU,
               SCREEN_SENSORS, SCREEN_ROUTES, SCREEN_HISTORY,
               SCREEN_SETTINGS, SCREEN_GPSDEBUG, SCREEN_DIRECTIONS,
-              SCREEN_MAPLAYERS };
+              SCREEN_MAPLAYERS, SCREEN_KNOOPROUTE };
 Screen screen = SCREEN_DASH;
 // Which cycle slot the rider is on (indexes dash_config::pages, which now
 // includes the MAP as a movable page). Deliberately NOT reset by navigation:
@@ -580,7 +580,9 @@ int listPage = 0;         // which page of kMenuRowCount rows is showing
 // progress") sit ahead of the files.
 int listTotal = 0;
 int listPinned = 0;
-int knoopRowAt = -1;   // fietsdisplay: row of the waiting knooppunt route, or -1
+int knoopLibAt = 0;    // fietsdisplay: list index of the first saved knooppunt route
+int knoopLibN = 0;
+int knoopSel = -1;     // the saved route picked, for SCREEN_KNOOPROUTE
 
 // Long-press tracking
 uint32_t touchDownAt = 0;
@@ -709,7 +711,7 @@ bool screenIsFast(Screen s, bool overlay) {
 bool screenListFast(Screen s) {
     return s == SCREEN_MENU || s == SCREEN_SENSORS || s == SCREEN_ROUTES ||
            s == SCREEN_HISTORY || s == SCREEN_SETTINGS ||
-           s == SCREEN_DIRECTIONS || s == SCREEN_MAPLAYERS;
+           s == SCREEN_DIRECTIONS || s == SCREEN_MAPLAYERS || s == SCREEN_KNOOPROUTE;
 }
 
 bool inRect(const EpdRect& r, int x, int y) {
@@ -765,6 +767,7 @@ void goBack() {
         case SCREEN_GPSDEBUG: screen = SCREEN_SETTINGS; break;
         case SCREEN_MAPLAYERS: screen = SCREEN_MAP; break;
         case SCREEN_DIRECTIONS: screen = directionsFrom; break;
+        case SCREEN_KNOOPROUTE: screen = SCREEN_ROUTES; break;
         case SCREEN_SETTINGS:
         case SCREEN_ROUTES:
         case SCREEN_HISTORY:  screen = SCREEN_MENU; break;
@@ -1195,9 +1198,9 @@ void handleTap(int x, int y) {
             int row = (y - kMenuRowTop) / kMenuRowH;
             if (y >= kMenuRowTop && row >= 0 && row < kMenuRowCount) {
                 int idx = listPage * kMenuRowCount + row;
-                if (idx == knoopRowAt) {
-                    knoop::requestLoad();
-                    screen = SCREEN_MAP;
+                if (idx >= knoopLibAt && idx < knoopLibAt + knoopLibN) {
+                    knoopSel = idx - knoopLibAt;
+                    screen = SCREEN_KNOOPROUTE;
                 } else if (idx < listPinned) {
                     routes::clearRoute();
                 } else if (idx < listTotal && idx - listPinned < routeFileCount) {
@@ -1207,6 +1210,20 @@ void handleTap(int x, int y) {
                 }
             } else {
                 screen = SCREEN_MENU;
+            }
+            break;
+        }
+        case SCREEN_KNOOPROUTE: {
+            int row = (y - kMenuRowTop) / kMenuRowH;
+            if (y >= kMenuRowTop && row >= 0 && row < 3) {
+                if (row == 0 || row == 1) {
+                    if (knoop::loadLibrary(knoopSel, row == 1)) screen = SCREEN_MAP;
+                } else {
+                    knoop::deleteLibrary(knoopSel);
+                    screen = SCREEN_ROUTES;
+                }
+            } else {
+                screen = SCREEN_ROUTES;
             }
             break;
         }
@@ -2091,22 +2108,21 @@ void renderListScreen(uint8_t* fb) {
             // The active route is a pinned "Clear route" row ahead of the
             // files, so it leads page 1.
             listPinned = routes::active() ? 1 : 0;
-            // Fietsdisplay: the knooppunt route waiting in route.txt.
-            {
-                char kt[48]; int kn = 0;
-                knoopRowAt = knoop::available(kt, sizeof(kt), kn) ? listPinned++ : -1;
-            }
+            // Fietsdisplay: the saved knooppunt routes, after "Clear route".
+            knoopLibAt = listPinned;
+            knoopLibN = knoop::libraryCount();
+            listPinned += knoopLibN;
             listTotal = listPinned + routeFileCount;
             clampListPage();
             for (int i = listPage * kMenuRowCount;
                  i < listTotal && count < kMenuRowCount; ++i, ++count) {
                 ListRow& r = rows[count];
-                if (i == knoopRowAt) {
-                    char kt[48]; int kn = 0;
-                    knoop::available(kt, sizeof(kt), kn);
+                if (i >= knoopLibAt && i < knoopLibAt + knoopLibN) {
+                    char kt[48]; int kn = 0; bool loop = false;
+                    knoop::libraryEntry(i - knoopLibAt, kt, sizeof(kt), kn, loop);
                     snprintf(r.title, sizeof(r.title), "%s", kt);
-                    snprintf(r.subtitle, sizeof(r.subtitle),
-                             "knooppuntroute · %d knooppunten · tik om te rijden", kn);
+                    snprintf(r.subtitle, sizeof(r.subtitle), "knooppunten · %d%s", kn,
+                             loop ? " · rondje" : "");
                 } else if (i < listPinned) {
                     snprintf(r.title, sizeof(r.title), "Clear route");
                     snprintf(r.subtitle, sizeof(r.subtitle),
@@ -2122,6 +2138,24 @@ void renderListScreen(uint8_t* fb) {
                              "tap to ride this route");
                 }
             }
+            break;
+        }
+        case SCREEN_KNOOPROUTE: {
+            char kt[48]; int kn = 0; bool loop = false;
+            static char ktitle[48];
+            if (!knoop::libraryEntry(knoopSel, kt, sizeof(kt), kn, loop)) { screen = SCREEN_ROUTES; break; }
+            snprintf(ktitle, sizeof(ktitle), "%s", kt);
+            title = ktitle;
+            footer = "terug: tik buiten de regels";
+            snprintf(rows[0].title, sizeof(rows[0].title), "Rijden");
+            snprintf(rows[0].subtitle, sizeof(rows[0].subtitle), "zoals gepland · %d knooppunten", kn);
+            snprintf(rows[1].title, sizeof(rows[1].title), "Rijden, andersom");
+            snprintf(rows[1].subtitle, sizeof(rows[1].subtitle), "%s",
+                     loop ? "het rondje de andere kant op" : "van het laatste naar het eerste knooppunt");
+            snprintf(rows[2].title, sizeof(rows[2].title), "Verwijderen");
+            snprintf(rows[2].subtitle, sizeof(rows[2].subtitle), "uit de lijst op de T5");
+            rows[0].inverted = rows[1].inverted = rows[2].inverted = false;
+            count = 3;
             break;
         }
         case SCREEN_DIRECTIONS: {
@@ -4268,11 +4302,13 @@ void task(void*) {
                 case SCREEN_ROUTES:
                 case SCREEN_HISTORY:
                 case SCREEN_DIRECTIONS:
+                case SCREEN_KNOOPROUTE:
                     renderListScreen(fb);
                     ui::statusBar(s, fb,
                                   screen == SCREEN_SENSORS    ? "PAIRED DEVICES"
                                   : screen == SCREEN_ROUTES   ? "NAVIGATE"
                                   : screen == SCREEN_HISTORY  ? "RIDES"
+                                  : screen == SCREEN_KNOOPROUTE ? "KNOOPPUNTROUTE"
                                                               : "DIRECTIONS");
                     break;
                 case SCREEN_SETTINGS: {
