@@ -33,6 +33,15 @@ fun KnoopDialog(ble: BleManager) {
     val p by Knooppunten.pending.collectAsState()
     val pending = p ?: return
     LaunchedEffect(pending.title) { ble.knoopStatus = null }
+    // Close by itself once the device has the route, with a short note.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val sentAtOpen = androidx.compose.runtime.remember(pending.title) { ble.knoopSent }
+    LaunchedEffect(ble.knoopSent) {
+        if (ble.knoopSent > sentAtOpen) {
+            android.widget.Toast.makeText(context, "Route staat op het fietsdisplay", android.widget.Toast.LENGTH_SHORT).show()
+            Knooppunten.dismiss()
+        }
+    }
     val count = Knooppunten.numberList(pending.numbers).size
     val connected = ble.state == BleManager.ConnState.CONNECTED
 

@@ -3175,6 +3175,8 @@ class BleManager(
 
     /** Fietsdisplay: result of the last knooppunt-route send, for the dialog. */
     var knoopStatus by mutableStateOf<String?>(null)
+    /** Bumped on every route the device accepted; the dialog closes on it. */
+    var knoopSent by mutableStateOf(0)
 
     /**
      * Fietsdisplay: send a knooppunt list ("@lat,lon\n56 50 51 ...") as a
@@ -3195,12 +3197,20 @@ class BleManager(
             UploadBegin.newBuilder().setTarget(Target.TARGET_ROUTE).setName("knooppunten.txt"),
             data,
             object : LinkClient.UploadListener {
-                override fun onProgress(sent: Long, acked: Long, total: Long) {}
+                override fun onProgress(sent: Long, acked: Long, total: Long) {
+                    if (total > 0 && acked >= total) main.post { knoopStatus = "Verstuurd — het display bouwt de route" }
+                }
+                override fun onWaiting() {
+                    main.post { knoopStatus = "Verstuurd — het display slaat hem op (staat hij nog als USB-schijf aan de pc?)" }
+                }
                 override fun onDone(code: ResultCode, detail: String) {
-                    knoopStatus = if (code == ResultCode.RESULT_OK) {
-                        "Verstuurd — het display bouwt de route"
-                    } else {
-                        "Niet gelukt (${detail.ifEmpty { code.name }})"
+                    main.post {
+                        if (code == ResultCode.RESULT_OK) {
+                            knoopStatus = "Verstuurd — het display bouwt de route"
+                            knoopSent++
+                        } else {
+                            knoopStatus = "Niet gelukt (${detail.ifEmpty { code.name }})"
+                        }
                     }
                 }
             },

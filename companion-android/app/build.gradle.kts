@@ -74,7 +74,7 @@ android {
         targetSdk = 36
         // Kept in step with companion-ios/project.yml (MARKETING_VERSION /
         // CURRENT_PROJECT_VERSION), so the two companions read as one release.
-        versionCode = 19
+        versionCode = 20
         versionName = "1.4.1"
 
         buildConfigField("String", "CARTO_KEY", "\"${cartoKey.trim()}\"")
@@ -119,7 +119,7 @@ android {
         // Fietsdisplay fork: installs next to the official app.
         debug {
             applicationIdSuffix = ".fietsdisplay"
-            versionNameSuffix = "-fietsdisplay.2"
+            versionNameSuffix = "-fietsdisplay.3"
         }
         release {
             isMinifyEnabled = true
