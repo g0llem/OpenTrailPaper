@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -71,6 +72,25 @@ fun KnoopDialog(ble: BleManager) {
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
                 )
+                // Not a loop: start at either end.
+                val nums = Knooppunten.numberList(pending.numbers)
+                if (!pending.isLoop && nums.size >= 2) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Geen rondje. Waar begin je?", fontWeight = FontWeight.Bold)
+                    androidx.compose.foundation.layout.Row {
+                        androidx.compose.material3.FilterChip(
+                            selected = !pending.reversed,
+                            onClick = { Knooppunten.update(pending.copy(reversed = false)) },
+                            label = { Text("Bij ${nums.first()}") },
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        androidx.compose.material3.FilterChip(
+                            selected = pending.reversed,
+                            onClick = { Knooppunten.update(pending.copy(reversed = true)) },
+                            label = { Text("Bij ${nums.last()} (andersom)") },
+                        )
+                    }
+                }
                 if (pending.start == null && count > 0) {
                     Spacer(Modifier.height(6.dp))
                     Text("Het display kiest het knooppunt ${Knooppunten.numberList(pending.numbers).first()} dat het dichtst bij je is.")

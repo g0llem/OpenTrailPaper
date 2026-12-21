@@ -29,6 +29,10 @@ object Knooppunten {
         val numbers: String,
         /** Where the route starts, if known (picks the right "56" of the many). */
         val start: Pair<Double, Double>? = null,
+        /** Where the route ends (for a route that is not a loop, ridden the other way). */
+        val end: Pair<Double, Double>? = null,
+        /** Not a loop: ride it from the last knooppunt to the first. */
+        val reversed: Boolean = false,
         val km: Double? = null,
         val loading: Boolean = false,
         val error: String? = null,
@@ -37,10 +41,15 @@ object Knooppunten {
         fun payload(): String {
             val sb = StringBuilder()
             sb.append("# ").append(title.replace("\n", " ").take(60)).append("\n")
-            start?.let { (la, lo) -> sb.append(String.format(Locale.US, "@%.6f,%.6f\n", la, lo)) }
-            sb.append(numberList(numbers).joinToString(" ")).append('\n')
+            val rev = reversed && !isLoop
+            (if (rev) end else start)?.let { (la, lo) -> sb.append(String.format(Locale.US, "@%.6f,%.6f\n", la, lo)) }
+            val nums = numberList(numbers).let { if (rev) it.reversed() else it }
+            sb.append(nums.joinToString(" ")).append('\n')
             return sb.toString()
         }
+
+        /** First and last number differ: the rider chooses which end to start at. */
+        val isLoop: Boolean get() = numberList(numbers).let { it.size < 2 || it.first() == it.last() }
     }
 
     private val _pending = MutableStateFlow<Pending?>(null)
@@ -91,15 +100,18 @@ object Knooppunten {
             val wps = route.getJSONArray("waypoints")
             val nums = mutableListOf<String>()
             var start: Pair<Double, Double>? = null
+            var end: Pair<Double, Double>? = null
             for (i in 0 until wps.length()) {
                 val f = wps.getJSONObject(i)
                 val props = f.optJSONObject("properties") ?: continue
                 val ref = props.optString("rcn_ref", "")
                 if (ref.isEmpty()) continue
                 nums += ref.trimStart('0').ifEmpty { "0" }
-                if (start == null) {
-                    val c = f.optJSONObject("geometry")?.optJSONArray("coordinates")
-                    if (c != null && c.length() >= 2) start = c.getDouble(1) to c.getDouble(0)
+                val c = f.optJSONObject("geometry")?.optJSONArray("coordinates")
+                if (c != null && c.length() >= 2) {
+                    val pt = c.getDouble(1) to c.getDouble(0)
+                    if (start == null) start = pt
+                    end = pt
                 }
             }
             if (nums.size < 2) throw IllegalStateException("geen knooppunten in deze route")
@@ -108,6 +120,7 @@ object Knooppunten {
                 title = route.optString("title", "Fietsnetwerk-route"),
                 numbers = nums.joinToString(" "),
                 start = start,
+                end = end,
                 km = if (dist.isNaN()) null else dist / 1000.0,
             )
         } finally {
