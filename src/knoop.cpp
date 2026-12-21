@@ -46,10 +46,10 @@ bool netLoaded = false;
 bool netMissing = false;
 
 State st = State::Idle;
+char msg[96] = "";
 uint32_t builtSig = 0;     // handtekening van het gebouwde route.txt
-uint32_t builtSig = 0;
+float builtTotalKm = 0;
 uint16_t builtFirst = 0;   // eerste knooppunt van de route, getoond zolang er geen positie is
-uint16_t builtFirst = 0;   // first knooppunt of the route, shown before a fix                 // handtekening van het gebouwde route.txt
 uint32_t nextCheckMs = 30000;          // pas 30 s na het opstarten beginnen
 
 // Werkgeheugen voor Dijkstra (PSRAM), lengte nN.
