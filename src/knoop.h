@@ -19,6 +19,7 @@
 //   points[nPoints]: i32 latE6, i32 lonE6       (per edge van a naar b)
 
 #include <stdint.h>
+#include <stddef.h>
 
 namespace knoop {
 
@@ -59,6 +60,12 @@ bool approach(double lat, double lon, int progressIdx,
 void announce();
 // De melding die nu in de balk staat meteen naar de telefoon (test).
 bool testCue();
+
+// Een route.txt die klaarstaat maar niet geladen is (na een herstart laadt
+// hij niet vanzelf): de naam en het aantal knooppunten, voor het menu.
+bool available(char* title, size_t cap, int& nStops);
+// De rijder kiest hem in het menu: binnen een paar seconden bouwen.
+void requestLoad();
 
 // Apparaat wakker houden: er staat een knooppuntroute klaar.
 bool holdAwake();

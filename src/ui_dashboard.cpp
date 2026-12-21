@@ -580,6 +580,7 @@ int listPage = 0;         // which page of kMenuRowCount rows is showing
 // progress") sit ahead of the files.
 int listTotal = 0;
 int listPinned = 0;
+int knoopRowAt = -1;   // fietsdisplay: row of the waiting knooppunt route, or -1
 
 // Long-press tracking
 uint32_t touchDownAt = 0;
@@ -1194,7 +1195,10 @@ void handleTap(int x, int y) {
             int row = (y - kMenuRowTop) / kMenuRowH;
             if (y >= kMenuRowTop && row >= 0 && row < kMenuRowCount) {
                 int idx = listPage * kMenuRowCount + row;
-                if (idx < listPinned) {
+                if (idx == knoopRowAt) {
+                    knoop::requestLoad();
+                    screen = SCREEN_MAP;
+                } else if (idx < listPinned) {
                     routes::clearRoute();
                 } else if (idx < listTotal && idx - listPinned < routeFileCount) {
                     if (routes::load(routeFiles[idx - listPinned])) {
@@ -2087,12 +2091,23 @@ void renderListScreen(uint8_t* fb) {
             // The active route is a pinned "Clear route" row ahead of the
             // files, so it leads page 1.
             listPinned = routes::active() ? 1 : 0;
+            // Fietsdisplay: the knooppunt route waiting in route.txt.
+            {
+                char kt[48]; int kn = 0;
+                knoopRowAt = knoop::available(kt, sizeof(kt), kn) ? listPinned++ : -1;
+            }
             listTotal = listPinned + routeFileCount;
             clampListPage();
             for (int i = listPage * kMenuRowCount;
                  i < listTotal && count < kMenuRowCount; ++i, ++count) {
                 ListRow& r = rows[count];
-                if (i < listPinned) {
+                if (i == knoopRowAt) {
+                    char kt[48]; int kn = 0;
+                    knoop::available(kt, sizeof(kt), kn);
+                    snprintf(r.title, sizeof(r.title), "%s", kt);
+                    snprintf(r.subtitle, sizeof(r.subtitle),
+                             "knooppuntroute · %d knooppunten · tik om te rijden", kn);
+                } else if (i < listPinned) {
                     snprintf(r.title, sizeof(r.title), "Clear route");
                     snprintf(r.subtitle, sizeof(r.subtitle),
                              "%s · %.1f %s left", routes::activeName(),

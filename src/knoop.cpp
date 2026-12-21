@@ -247,9 +247,20 @@ const char* turnWord(double t) {
 // --- route.txt -------------------------------------------------------------------
 double startLat = 0, startLon = 0;
 bool haveStart = false;
+char routeTitle[48] = "";   // laatste "# ..."-regel van route.txt (de naam van de route)
+bool wantLoad = false;
+// Onderweg: /knooppunten/actief.txt houdt de route vast die gereden wordt
+// (route.txt-handtekening + de knooppunten zoals gebouwd, dus met het
+// instappunt). Na uitgaan en weer aanzetten gaat hij daarmee verder.
+const char* KNOOP_ACTIVE = "/knooppunten/actief.txt";
+bool savedActive = false;   // actief.txt geschreven in deze sessie
+bool sawOurs = false;      // alleen laden als de rijder het vraagt of de telefoon hem net stuurde
+uint32_t availSig = 0;      // route.txt die klaarstaat (0 = geen)
+int availStops = 0;
 
 int readStops(uint16_t* stops, uint32_t& sig) {
     haveStart = false;
+    routeTitle[0] = 0;
     sdLock();
     File f = SD.open(KNOOP_ROUTE, FILE_READ);
     if (!f) { sdUnlock(); return -1; }
@@ -264,7 +275,17 @@ int readStops(uint16_t* stops, uint32_t& sig) {
     bool comment = false;
     for (int i = 0; i < n; ++i) {
         sig = (sig ^ (uint8_t)buf[i]) * 16777619u;
-        if (buf[i] == '#') comment = true;
+        if (buf[i] == '#') {
+            comment = true;
+            // de naam: de laatste commentaarregel die niet de vaste kop is
+            int j = i + 1;
+            while (j < n && buf[j] == ' ') ++j;
+            int k = 0;
+            char t[48];
+            while (j < n && buf[j] != '\n' && buf[j] != '\r' && k < (int)sizeof(t) - 1) t[k++] = buf[j++];
+            t[k] = 0;
+            if (k && strcmp(t, "Route van de telefoon") != 0) strcpy(routeTitle, t);
+        }
         if (buf[i] == '\n') comment = false;
         if (comment) continue;
         // "@52.92490,6.70828": waar de route begint (van de telefoon). Dan
@@ -433,6 +454,63 @@ bool build(const uint16_t* stops, int nStops, double lat, double lon) {
 
 }  // namespace
 
+// Was de rijder deze route aan het rijden toen hij uitging? Dan verder.
+static bool resumeActive(uint32_t sig) {
+    sdLock();
+    File f = SD.open(KNOOP_ACTIVE, FILE_READ);
+    char buf[400];
+    int n = f ? f.read((uint8_t*)buf, sizeof(buf) - 1) : 0;
+    if (f) f.close();
+    sdUnlock();
+    if (n <= 0) return false;
+    buf[n] = 0;
+    char* p = buf;
+    uint32_t s = strtoul(p, &p, 16);
+    if (s != sig) return false;               // andere route.txt: niet hervatten
+    double la = 0, lo = 0;
+    char* at = strchr(p, '@');
+    if (!at) return false;
+    la = strtod(at + 1, &p);
+    if (*p != ',') return false;
+    lo = strtod(p + 1, &p);
+    uint16_t st2[MAX_STOPS];
+    int k = 0;
+    while (*p && k < MAX_STOPS) {
+        if (isdigit((unsigned char)*p)) st2[k++] = (uint16_t)strtoul(p, &p, 10);
+        else ++p;
+    }
+    if (k < 2) return false;
+    if (!loadNetwork()) return false;
+    rotateDone = true;                        // instappunt ligt al vast
+    if (!build(st2, k, la, lo)) return false;
+    builtSig = sig;
+    routes::startNav();                       // geen vraag: gewoon verder
+    savedActive = true;
+    diag::log("knoop: route hervat (%d knooppunten)", k);
+    return true;
+}
+
+static void saveActive() {
+    if (builtN < 2) return;
+    const Node& a = nodes[builtStopNode[0]];
+    char buf[400];
+    int len = snprintf(buf, sizeof(buf), "%08lx\n@%.6f,%.6f\n", (unsigned long)builtSig,
+                       a.latE6 / 1e6, a.lonE6 / 1e6);
+    for (int i = 0; i < builtN && len < (int)sizeof(buf) - 8; ++i)
+        len += snprintf(buf + len, sizeof(buf) - len, "%u ", builtStops[i]);
+    sdLock();
+    SD.remove(KNOOP_ACTIVE);
+    File f = SD.open(KNOOP_ACTIVE, FILE_WRITE);
+    if (f) { f.write((const uint8_t*)buf, len); f.close(); }
+    sdUnlock();
+}
+
+static void clearActive() {
+    sdLock();
+    SD.remove(KNOOP_ACTIVE);
+    sdUnlock();
+}
+
 // Een rondje (eerste nummer = laatste) mag overal beginnen: zodra de positie
 // van de rijder bekend is en de navigatie nog niet loopt, begint de route bij
 // het knooppunt van het rondje dat het dichtst bij is.
@@ -479,6 +557,13 @@ void tick() {
         maybeStartNearest();
         return;
     }
+    // Niet vanzelf laden (bijv. na een herstart): alleen klaarzetten voor het
+    // menu. Wel meteen als de telefoon hem net stuurde of de rijder hem koos.
+    availSig = sig;
+    availStops = nStops;
+    if (!wantLoad && resumeActive(sig)) return;
+    if (!wantLoad) return;
+    wantLoad = false;
     rotateDone = false;
     if (nStops < 2) { setMsg(State::Failed, "route.txt: minstens 2 nummers nodig"); builtSig = sig; return; }
 
@@ -547,6 +632,21 @@ static bool saidNear = false, saidAt = false;
 constexpr float NEAR_M = 150, AT_M = 25;
 
 void announce() {
+    // Onderweg vasthouden / na afloop loslaten (zie actief.txt).
+    if (st == State::Built && ours()) {
+        sawOurs = true;
+        if (routes::navActive() && !savedActive && !usb_storage::hostActive()) {
+            saveActive();
+            savedActive = true;
+        } else if (savedActive && !routes::navActive() && !routes::navPending() &&
+                   !usb_storage::hostActive()) {
+            clearActive();                   // route uitgereden of gestopt
+            savedActive = false;
+        }
+    } else if (savedActive && sawOurs && !usb_storage::hostActive()) {
+        clearActive();                       // "Clear route" of een andere route
+        savedActive = false;
+    }
     if (st != State::Built || !ours() || !routes::navActive()) return;
     char instr[routes::MANEUVER_TEXT];
     float d = 0;
@@ -573,6 +673,20 @@ bool testCue() {
     if (!routes::nextTurn(instr, sizeof(instr), d)) return false;
     phone_link::pushKnoopCue(instr, (uint32_t)(d > 0 ? d : 0), 2);
     return true;
+}
+
+bool available(char* title, size_t cap, int& nStops) {
+    if (!availSig) return false;
+    if (st == State::Built && ours() && builtSig == availSig) return false;   // rijdt al
+    snprintf(title, cap, "%s", routeTitle[0] ? routeTitle : "Knooppuntroute");
+    nStops = availStops;
+    return true;
+}
+
+void requestLoad() {
+    wantLoad = true;
+    builtSig = 0;                       // opnieuw bouwen, ook dezelfde route
+    nextCheckMs = millis();
 }
 
 bool holdAwake() {
@@ -607,7 +721,7 @@ bool saveRouteText(const char* t, uint32_t n) {
         f.close();
     }
     sdUnlock();
-    if (ok) { nextCheckMs = millis(); diag::log("knoop: nieuwe route van de telefoon"); }
+    if (ok) { wantLoad = true; nextCheckMs = millis(); diag::log("knoop: nieuwe route van de telefoon"); }
     return ok;
 }
 const char* lastMessage() { return msg; }
