@@ -57,6 +57,12 @@ Mark* marks = nullptr;
 int nMarks = 0;
 double firstLat = 0, firstLon = 0;  // het eerste knooppunt, doel van de aanloop
 bool firstReached = false;          // eenmaal binnen 30 m: geen aanloop meer
+// De knooppunten van route.txt zoals gebouwd, met hun plek in het netwerk:
+// om bij een rondje in te stappen bij het knooppunt dat het dichtst bij is.
+uint16_t builtStops[MAX_STOPS];
+int32_t  builtStopNode[MAX_STOPS];
+int      builtN = 0;
+bool     rotateDone = false;
 uint32_t nextCheckMs = 30000;          // pas 30 s na het opstarten beginnen
 
 // Werkgeheugen voor Dijkstra (PSRAM), lengte nN.
@@ -296,6 +302,8 @@ bool build(const uint16_t* stops, int nStops, double lat, double lon) {
         if (d < best) { best = d; cur = (int32_t)i; }
     }
     if (cur < 0) { setMsg(State::Failed, "knooppunt %u bestaat niet", stops[0]); return false; }
+    builtN = 0;
+    builtStopNode[0] = cur;
     if (best > 50000) { setMsg(State::Failed, "knooppunt %u ligt %.0f km weg", stops[0], best / 1000); return false; }
 
     if (!legs) legs = (LegRef*)psram(MAX_LEGS * sizeof(LegRef));
@@ -317,7 +325,10 @@ bool build(const uint16_t* stops, int nStops, double lat, double lon) {
             legs[i] = { (uint32_t)prevNode[x], (uint32_t)prevEdge[x], (uint32_t)x };
         (void)start;
         cur = tgt;
+        builtStopNode[s] = cur;
     }
+    for (int s = 0; s < nStops; ++s) builtStops[s] = stops[s];
+    builtN = nStops;
     if (nLegs == 0) { setMsg(State::Failed, "route heeft maar één knooppunt"); return false; }
 
     // 3. GPX in het geheugen + meldingen per knooppunt
@@ -421,6 +432,37 @@ bool build(const uint16_t* stops, int nStops, double lat, double lon) {
 
 }  // namespace
 
+// Een rondje (eerste nummer = laatste) mag overal beginnen: zodra de positie
+// van de rijder bekend is en de navigatie nog niet loopt, begint de route bij
+// het knooppunt van het rondje dat het dichtst bij is.
+static void maybeStartNearest() {
+    if (rotateDone || st != State::Built || builtN < 3) return;
+    if (builtStops[0] != builtStops[builtN - 1] ||
+        builtStopNode[0] != builtStopNode[builtN - 1]) { rotateDone = true; return; }   // geen rondje
+    if (routes::navActive()) { rotateDone = true; return; }   // al onderweg: niet meer schuiven
+    RideState rs = g_state.snapshot();
+    double lat, lon;
+    if (rs.gpsFix) { lat = rs.latitude; lon = rs.longitude; }
+    else if (rs.phoneFixValid) { lat = rs.phoneLat; lon = rs.phoneLon; }
+    else return;                          // nog geen positie: later opnieuw
+    rotateDone = true;
+    int best = 0;
+    double bestD = 1e18;
+    for (int k = 0; k < builtN - 1; ++k) {
+        const Node& v = nodes[builtStopNode[k]];
+        double d = havM(lat, lon, v.latE6 / 1e6, v.lonE6 / 1e6);
+        if (d < bestD) { bestD = d; best = k; }
+    }
+    if (best == 0) return;
+    uint16_t rot[MAX_STOPS];
+    int n = 0;
+    for (int k = best; k < builtN - 1; ++k) rot[n++] = builtStops[k];
+    for (int k = 0; k <= best; ++k) rot[n++] = builtStops[k];
+    const Node& s0 = nodes[builtStopNode[best]];
+    diag::log("knoop: rondje begint nu bij %u (%.1f km van je)", rot[0], bestD / 1000.0);
+    build(rot, n, s0.latE6 / 1e6, s0.lonE6 / 1e6);
+}
+
 void tick() {
     uint32_t now = millis();
     if ((int32_t)(now - nextCheckMs) < 0) return;
@@ -432,7 +474,11 @@ void tick() {
     uint32_t sig = 0;
     int nStops = readStops(stops, sig);
     if (nStops < 0) { if (st != State::Built) st = State::Idle; return; }  // geen route.txt
-    if (sig == builtSig) return;         // al gebouwd
+    if (sig == builtSig) {               // al gebouwd
+        maybeStartNearest();
+        return;
+    }
+    rotateDone = false;
     if (nStops < 2) { setMsg(State::Failed, "route.txt: minstens 2 nummers nodig"); builtSig = sig; return; }
 
     if (!loadNetwork()) {
