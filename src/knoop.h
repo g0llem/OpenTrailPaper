@@ -45,6 +45,15 @@ bool saveRouteText(const char* text, uint32_t len);
 // Is dit (de inhoud van een route-upload) een knooppuntenlijst i.p.v. GPX?
 bool looksLikeList(const char* text, uint32_t len);
 
+// Knooppunten langs de geladen route, voor de nummers op de kaart.
+int markCount();
+bool mark(int i, double& lat, double& lon, uint16_t& num);
+
+// Aanloop: zolang de rijder nog niet bij het eerste knooppunt is, true met
+// de positie van dat knooppunt en de afstand hemelsbreed ernaartoe.
+bool approach(double lat, double lon, int progressIdx,
+              double& tLat, double& tLon, float& distM);
+
 // Apparaat wakker houden: er staat een knooppuntroute klaar.
 bool holdAwake();
 

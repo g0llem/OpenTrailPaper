@@ -50,6 +50,13 @@ char msg[96] = "";
 uint32_t builtSig = 0;     // handtekening van het gebouwde route.txt
 float builtTotalKm = 0;
 uint16_t builtFirst = 0;   // eerste knooppunt van de route, getoond zolang er geen positie is
+// Knooppunten langs de route, voor de rondjes met nummers op de kaart (PSRAM).
+constexpr int MAX_MARKS = 256;
+struct Mark { float lat, lon; uint16_t num; };
+Mark* marks = nullptr;
+int nMarks = 0;
+double firstLat = 0, firstLon = 0;  // het eerste knooppunt, doel van de aanloop
+bool firstReached = false;          // eenmaal binnen 30 m: geen aanloop meer
 uint32_t nextCheckMs = 30000;          // pas 30 s na het opstarten beginnen
 
 // Werkgeheugen voor Dijkstra (PSRAM), lengte nN.
@@ -336,6 +343,21 @@ bool build(const uint16_t* stops, int nStops, double lat, double lon) {
     }
     int nCues = 0;
 
+    if (!marks) marks = (Mark*)psram(MAX_MARKS * sizeof(Mark));
+    nMarks = 0;
+    {
+        const Node& a = nodes[legs[0].from];
+        firstLat = a.latE6 / 1e6; firstLon = a.lonE6 / 1e6;
+        firstReached = false;
+        if (marks) marks[nMarks++] = { (float)firstLat, (float)firstLon, a.num };
+        // Melding bij het eerste knooppunt: welke kant op hangt af van waar je
+        // vandaan komt, dus alleen het nummer waar je heen moet.
+        Cue& c = cues[nCues++];
+        c.lat = firstLat; c.lon = firstLon;
+        snprintf(c.text, sizeof(c.text), "Knooppunt %u: start, volg de pijlen naar %u",
+                 a.num, nodes[legs[0].to].num);
+    }
+
     sdLock();
     File f = SD.open(KNOOP_NET, FILE_READ);
     bool ok = (bool)f;
@@ -352,6 +374,7 @@ bool build(const uint16_t* stops, int nStops, double lat, double lon) {
             len += snprintf(gpx + len, cap - len, "<trkpt lat=\"%.6f\" lon=\"%.6f\"/>\n", la[p], lo[p]);
         }
         const Node& v = nodes[legs[i].to];
+        if (marks && nMarks < MAX_MARKS) marks[nMarks++] = { v.latE6 / 1e6f, v.lonE6 / 1e6f, v.num };
         int m = 0;
         if (i + 1 < nLegs) m = edgePoints(f, legs[i + 1].edge, legs[i + 1].from, nla, nlo, 512);
         if (nCues < routes::MAX_MANEUVERS && n >= 2) {
@@ -451,6 +474,24 @@ bool live(uint16_t& next, float& nextM, float& totalKm) {
     }
     // No position yet (or navigation not started): the route starts here.
     if (!next) next = builtFirst;
+    return true;
+}
+
+int markCount() { return (st == State::Built && ours() && marks) ? nMarks : 0; }
+
+bool mark(int i, double& lat, double& lon, uint16_t& num) {
+    if (i < 0 || i >= markCount()) return false;
+    lat = marks[i].lat; lon = marks[i].lon; num = marks[i].num;
+    return true;
+}
+
+bool approach(double lat, double lon, int progressIdx,
+              double& tLat, double& tLon, float& distM) {
+    if (st != State::Built || !ours() || firstReached) return false;
+    distM = (float)havM(lat, lon, firstLat, firstLon);
+    // Aangekomen bij het eerste knooppunt, of al een stuk de route op.
+    if (distM < 30 || progressIdx > 5) { firstReached = true; return false; }
+    tLat = firstLat; tLon = firstLon;
     return true;
 }
 

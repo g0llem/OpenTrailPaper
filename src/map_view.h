@@ -155,6 +155,16 @@ struct MapScreenData {
     int routePointCount;
     int riddenPointCount;
 
+    // Fietsdisplay knooppuntmodus: numbered circles at the knooppunten of the
+    // route (screen px + number), arrows along the line ahead, and a dashed
+    // line from the rider to the first knooppunt until it is reached.
+    const int16_t* knoopMarks = nullptr;
+    const uint16_t* knoopNums = nullptr;
+    int knoopMarkCount = 0;
+    bool routeArrows = false;
+    bool knoopApproach = false;
+    int16_t approachX = 0, approachY = 0;
+
     int riderX, riderY;    // rider marker, screen px
     float headingDeg;      // 0 = up/north, clockwise
 

@@ -478,9 +478,29 @@ int main(int argc, char** argv) {
         k.knoopTotalKm = 31.8f; k.routeActive = true; k.routeRemainingKm = 19.4f;
         k.speedKmh = 18.6f; k.gpsFix = true;
         MapScreenData km = map; km.showRemaining = true; km.remainingKm = 19.4f;
+        static int16_t rpts[] = {270,430, 270,300, 300,200, 380,150, 470,60, 520,-40};
+        km.route = rpts; km.routePointCount = 6; km.riddenPointCount = 1;
+        static int16_t mk[] = {300,200, 470,60};
+        static uint16_t mn[] = {50, 51};
+        km.knoopMarks = mk; km.knoopNums = mn; km.knoopMarkCount = 2; km.routeArrows = true;
         clearWhite(fb.data());
         ui_render_map(km, k, fb.data());
         emit("map_knoop.png");
+    }
+    {
+        RideState k = s;
+        k.knoopActive = true; k.knoopNext = 56; k.knoopNextM = 1250;
+        k.knoopTotalKm = 31.8f; k.routeActive = true; k.routeRemainingKm = 31.8f; k.speedKmh = 14.2f; k.gpsFix = true;
+        MapScreenData km = map; km.showRemaining = true; km.remainingKm = 31.8f;
+        static int16_t rpts[] = {130,150, 200,120, 330,110, 450,40};
+        km.route = rpts; km.routePointCount = 4; km.riddenPointCount = 1;
+        static int16_t mk[] = {130,150, 450,40};
+        static uint16_t mn[] = {56, 50};
+        km.knoopMarks = mk; km.knoopNums = mn; km.knoopMarkCount = 2; km.routeArrows = true;
+        km.knoopApproach = true; km.approachX = 130; km.approachY = 150;
+        clearWhite(fb.data());
+        ui_render_map(km, k, fb.data());
+        emit("map_knoop_aanloop.png");
     }
 
     // No-map-coverage state (nothing downloaded for this position).

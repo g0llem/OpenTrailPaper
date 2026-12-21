@@ -1637,6 +1637,36 @@ void buildMapScreenData(const RideState& s, MapScreenData& map,
         map.riddenPointCount = routes::progressIndex() + 1;
         map.showRemaining = true;
         map.remainingKm = routes::remainingKm();
+
+        // Fietsdisplay: knooppunt numbers, arrows and the run-in to the start.
+        static int16_t* kmPts = nullptr;
+        static uint16_t* kmNums = nullptr;
+        if (!kmPts) {
+            kmPts = (int16_t*)heap_caps_malloc(256 * 2 * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+            kmNums = (uint16_t*)heap_caps_malloc(256 * sizeof(uint16_t), MALLOC_CAP_SPIRAM);
+        }
+        int km = knoop::markCount();
+        if (km > 256) km = 256;
+        if (km > 0 && kmPts && kmNums) {
+            for (int i = 0; i < km; ++i) {
+                double mlat, mlon;
+                knoop::mark(i, mlat, mlon, kmNums[i]);
+                map_tiles::geoToScreen(mlat, mlon, lat, lon, mapMpp, map.riderX, map.riderY,
+                                       rot, kmPts[i * 2], kmPts[i * 2 + 1]);
+            }
+            map.knoopMarks = kmPts;
+            map.knoopNums = kmNums;
+            map.knoopMarkCount = km;
+            map.routeArrows = true;
+            double tlat, tlon;
+            float dm;
+            if ((s.gpsFix || s.phoneFixValid) &&
+                knoop::approach(lat, lon, routes::progressIndex(), tlat, tlon, dm)) {
+                map.knoopApproach = true;
+                map_tiles::geoToScreen(tlat, tlon, lat, lon, mapMpp, map.riderX, map.riderY,
+                                       rot, map.approachX, map.approachY);
+            }
+        }
     }
 
     // Not on the farewell frame: that one stays on the glass for days, long
@@ -4029,6 +4059,18 @@ void task(void*) {
             s.routeActive = routes::active();
             s.routeRemainingKm = routes::remainingKm();
             s.knoopActive = knoop::live(s.knoopNext, s.knoopNextM, s.knoopTotalKm);
+            // On the way to the first knooppunt: its number and the distance
+            // as the crow flies, until it is reached.
+            if (s.knoopActive && (s.gpsFix || s.phoneFixValid)) {
+                double tlat, tlon;
+                float dm;
+                double plat = s.gpsFix ? s.latitude : s.phoneLat, plon = s.gpsFix ? s.longitude : s.phoneLon;
+                if (knoop::approach(plat, plon, routes::progressIndex(), tlat, tlon, dm)) {
+                    s.knoopNextM = dm;
+                    uint16_t n0; double a, b;
+                    if (knoop::mark(0, a, b, n0)) s.knoopNext = n0;
+                }
+            }
             s.sdCard = ride_recorder::sdCardState();
             // Swap to a downloaded map that covers where we are, if one exists.
             // Not while a host computer owns the SD card.

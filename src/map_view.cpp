@@ -1104,6 +1104,72 @@ bool ui_render_map_base(const MapScreenData& map, uint8_t* fb, bool (*keepGoing)
 }
 
 namespace {
+// ---- Fietsdisplay knooppuntmodus overlays ----------------------------------
+
+bool onScreen(int x, int y, int m) { return x > -m && x < 540 + m && y > -m && y < 960 + m; }
+
+// White chevrons on the black line ahead, every ~110 px: which way the route
+// runs, so at the first knooppunt the rider sees which road to take.
+void drawRouteArrows(const MapScreenData& map, uint8_t* fb) {
+    int i0 = map.riddenPointCount - 1;
+    if (i0 < 0) i0 = 0;
+    float acc = 55;   // first arrow half a step in
+    const float STEP = 110;
+    for (int i = i0; i + 1 < map.routePointCount; ++i) {
+        float x0 = map.route[i * 2], y0 = map.route[i * 2 + 1];
+        float x1 = map.route[i * 2 + 2], y1 = map.route[i * 2 + 3];
+        float dx = x1 - x0, dy = y1 - y0;
+        float len = sqrtf(dx * dx + dy * dy);
+        if (len < 0.5f) continue;
+        float ux = dx / len, uy = dy / len;
+        float t = STEP - acc;
+        while (t <= len) {
+            float px = x0 + ux * t, py = y0 + uy * t;
+            if (onScreen((int)px, (int)py, 0)) {
+                // ">" pointing along (ux, uy): two strokes from the tip back
+                float bx = px - ux * 6, by = py - uy * 6;
+                float nx = -uy * 5, ny = ux * 5;
+                thickSegment(bx + nx, by + ny, px + ux * 3, py + uy * 3, 3, 0xFF, fb);
+                thickSegment(bx - nx, by - ny, px + ux * 3, py + uy * 3, 3, 0xFF, fb);
+            }
+            t += STEP;
+        }
+        acc = len - (t - STEP);
+        if (acc < 0) acc = 0;
+    }
+}
+
+// Dashed line from the rider to the first knooppunt (as the crow flies — the
+// device knows the knooppunt network, not every road). Capped in length so a
+// far-off start does not draw off into the int16 range.
+void drawApproach(const MapScreenData& map, uint8_t* fb) {
+    float x0 = map.riderX, y0 = map.riderY;
+    float dx = map.approachX - x0, dy = map.approachY - y0;
+    float len = sqrtf(dx * dx + dy * dy);
+    if (len < 30) return;
+    float ux = dx / len, uy = dy / len;
+    if (len > 1200) len = 1200;
+    for (float t = 26; t + 14 < len - 20; t += 26) {
+        thickSegment(x0 + ux * t, y0 + uy * t, x0 + ux * (t + 14), y0 + uy * (t + 14), 5, 0x00, fb);
+    }
+}
+
+// Numbered circles, like the posts along the road.
+void drawKnoopMarks(const MapScreenData& map, uint8_t* fb) {
+    if (!map.knoopMarks || !map.knoopNums) return;
+    const int R = 20;
+    const int capH = epdc_digit_height(&Arial_B);
+    for (int i = 0; i < map.knoopMarkCount; ++i) {
+        int x = map.knoopMarks[i * 2], y = map.knoopMarks[i * 2 + 1];
+        if (!onScreen(x, y, R)) continue;
+        epd_fill_circle(x, y, R + 3, 0x00, fb);
+        epd_fill_circle(x, y, R, 0xFF, fb);
+        char t[6];
+        snprintf(t, sizeof(t), "%u", map.knoopNums[i]);
+        ui::text(&Arial_B, x, y + capH / 2, t, fb, EPD_DRAW_ALIGN_CENTER, ui::INK);
+    }
+}
+
 // What goes over the base layer, redrawn on every frame.
 void renderMapTop(const MapScreenData& map, uint8_t* fb) {
     // Route: 14 px black; ridden part solid, ahead dashed (design 1f)
@@ -1113,11 +1179,17 @@ void renderMapTop(const MapScreenData& map, uint8_t* fb) {
         if (ridden > map.routePointCount) ridden = map.routePointCount;
         drawPolyline(map.route, ridden, {14, 0x00, 0, 0}, fb);
         if (ridden < map.routePointCount) {
+            // Knooppunt route: solid ahead too, with white arrows on it (a
+            // dashed line hides the arrows in its gaps).
             drawPolyline(map.route + (ridden - 1) * 2,
                          map.routePointCount - ridden + 1,
-                         {14, 0x00, 26, 16}, fb);
+                         map.routeArrows ? Style{14, 0x00, 0, 0} : Style{14, 0x00, 26, 16}, fb);
         }
     }
+
+    if (map.routeArrows && map.route && map.routePointCount > 1) drawRouteArrows(map, fb);
+    if (map.knoopApproach) drawApproach(map, fb);
+    drawKnoopMarks(map, fb);
 
     // Names over the roads and route, under the POIs.
     drawStreetNames(map, fb);
