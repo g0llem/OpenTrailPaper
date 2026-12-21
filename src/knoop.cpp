@@ -46,9 +46,10 @@ bool netLoaded = false;
 bool netMissing = false;
 
 State st = State::Idle;
-char msg[96] = "";
+uint32_t builtSig = 0;     // handtekening van het gebouwde route.txt
 uint32_t builtSig = 0;
-float builtTotalKm = 0;                 // handtekening van het gebouwde route.txt
+uint16_t builtFirst = 0;   // eerste knooppunt van de route, getoond zolang er geen positie is
+uint16_t builtFirst = 0;   // first knooppunt of the route, shown before a fix                 // handtekening van het gebouwde route.txt
 uint32_t nextCheckMs = 30000;          // pas 30 s na het opstarten beginnen
 
 // Werkgeheugen voor Dijkstra (PSRAM), lengte nN.
@@ -390,6 +391,7 @@ bool build(const uint16_t* stops, int nStops, double lat, double lon) {
     routes::finishManeuvers();           // toont "Start navigation?"
 
     builtTotalKm = totalM / 1000.0f;
+    builtFirst = stops[0];
     setMsg(State::Built, "%d knooppunten, %.1f km", nStops, totalM / 1000.0f);
     return true;
 }
@@ -447,6 +449,8 @@ bool live(uint16_t& next, float& nextM, float& totalKm) {
         if (p) next = (uint16_t)atoi(p + 10);
         nextM = d;
     }
+    // No position yet (or navigation not started): the route starts here.
+    if (!next) next = builtFirst;
     return true;
 }
 
