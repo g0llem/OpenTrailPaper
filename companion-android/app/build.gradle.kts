@@ -119,7 +119,7 @@ android {
         // Fietsdisplay fork: installs next to the official app.
         debug {
             applicationIdSuffix = ".fietsdisplay"
-            versionNameSuffix = "-fietsdisplay"
+            versionNameSuffix = "-fietsdisplay.2"
         }
         release {
             isMinifyEnabled = true

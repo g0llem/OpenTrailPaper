@@ -44,7 +44,7 @@
 
     <!-- Only to scan a mesh channel's QR invite, and only while that scanner is
          on screen. Not required: the link can be pasted instead. -->
-    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Fietsdisplay: no camera (mesh QR invites are not used). -->
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -171,19 +171,9 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice|dataSync" />
 
-        <!-- Empty on purpose: it exists because getActiveSessions() — how the
-             device's MUSIC page learns what the phone is playing — is gated on
-             the rider granting notification access, and that grant is bound to
-             a NotificationListenerService. Nothing here reads notifications. -->
-        <service
-            android:name=".ble.MediaListener"
-            android:exported="true"
-            android:label="OpenTrailPaper media"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
+        <!-- Fietsdisplay: the notification-listener service (MediaListener, for
+             the MUSIC page) is left out so Play Protect does not block the
+             sideloaded app. Music control on the device is not used. -->
 
         <!-- Shares downloaded .fit rides and device logs with other apps
              (Strava, Files, mail) the way iOS hands out a file URL. -->
