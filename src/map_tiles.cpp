@@ -672,6 +672,9 @@ done:
             const bool overlaps = maxX > VP_X0 && minX < VP_X1 &&
                                   maxY > VP_Y0 && minY < VP_Y1;
             if (kept >= 3 && !overlaps) offscreen++;
+            // A pond of a few pixels is not worth one of the frame's slots: zoomed
+            // out, they used them all up and whole lakes and seas went missing.
+            if (maxX - minX < 7 && maxY - minY < 7) continue;
             if (kept >= 3 && overlaps) {
                 dstPolys[usedPolys].cls = cls;
                 dstPolys[usedPolys].flags = 0;

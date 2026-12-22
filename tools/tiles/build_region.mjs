@@ -83,7 +83,11 @@ function makeBuilder(store, emuData, demOpts, elevation) {
     const json = emu.mapResponse(mapBox(t));
     const P = seaBox(t);
     const { coastWays, nodes } = emu.coast(P);
-    const rings = coastWays.length ? seaRingsFor(assembleCoastlineFast(coastWays, nodes), t) : [];
+    // OTP_WATER_DIR (tools/tiles/water_nl.py): sea with its islands left out,
+    // plus the big lakes that OSM maps as relations, already cut per cell.
+    const own = process.env.OTP_WATER_DIR ? path.join(process.env.OTP_WATER_DIR, `${t.id}.json`) : null;
+    const ownRings = own ? (fs.existsSync(own) ? JSON.parse(fs.readFileSync(own)) : []) : null;
+    const rings = ownRings ? ownRings : coastWays.length ? seaRingsFor(assembleCoastlineFast(coastWays, nodes), t) : [];
     let grid = null;
     if (dem) {
       grid = [];
@@ -95,7 +99,7 @@ function makeBuilder(store, emuData, demOpts, elevation) {
     // zero elevation grid; publish it as built-and-empty instead (index
     // size 0: the apps skip it without asking Overpass). Geofabrik polygons
     // reach far offshore — australia-oceania alone has ~3 M such cells.
-    if (ways === 0 && coastWays.length === 0 && pois.length === 0 && (!grid || grid.every((v) => v === 0))) {
+    if (!(ownRings && ownRings.length) && ways === 0 && coastWays.length === 0 && pois.length === 0 && (!grid || grid.every((v) => v === 0))) {
       const poi = buildPoi(poiResponse([]), { s: t.s, w: t.w, n: t.n, e: t.e, cell: t.id, contains: () => true });
       return { ebm: null, poi, ms: performance.now() - t0, ways, coast: 0, sea: true };
     }

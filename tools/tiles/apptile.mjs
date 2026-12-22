@@ -133,15 +133,24 @@ function writeFill(out, magic, polys) {
   }
 }
 
+// OTP_WATER_MIN_AREA (m2): leave out smaller ponds and ditches. Off by default.
+const WATER_MIN_AREA = Number(process.env.OTP_WATER_MIN_AREA || 0);
+function ringArea(m) {
+  let a = 0;
+  for (let i = 0, j = m.length - 1; i < m.length; j = i++) a += m[j][0] * m[i][1] - m[i][0] * m[j][1];
+  return Math.abs(a) / 2;
+}
+
 const inBox = (pts, s, w, n, e) => pts.some(([lat, lon]) => lat >= s && lat <= n && lon >= w && lon <= e);
 
 // MapBuilder.appendWater
 export function waterSection(out, waterWays, seaRings, s, w, n, e) {
   const proj = projector(s, w, n);
-  const polys = [];
+  const polys = [], sea = [];
   for (const pts of waterWays) {
     if (!inBox(pts, s, w, n, e)) continue;
-    const m = decimate(proj(pts), SIMPLIFY_M);
+    let m = decimate(proj(pts), SIMPLIFY_M);
+    if (WATER_MIN_AREA > 0 && ringArea(m) < WATER_MIN_AREA) continue;
     if (m.length < 3) continue;
     polys.push(quantise(m));
   }
@@ -150,8 +159,12 @@ export function waterSection(out, waterWays, seaRings, s, w, n, e) {
     if (clipped.length < 3) continue;
     const m = decimate(proj(clipped), SIMPLIFY_M);
     if (m.length < 3) continue;
-    polys.push(quantise(m));
+    sea.push(quantise(m));
   }
+  // The device stops at 512 polygons a frame: with ponds left out, put the big
+  // water first so a ditch never costs a lake its place.
+  if (WATER_MIN_AREA > 0) { polys.sort((a, b) => ringArea(b) - ringArea(a)); polys.unshift(...sea); }
+  else polys.push(...sea);
   writeFill(out, "WTR2", polys);
 }
 
