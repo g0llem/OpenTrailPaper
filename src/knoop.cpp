@@ -989,7 +989,11 @@ static void fillOneKm() {
             if (t < 0) { cur = -1; } else { total += dist[t]; cur = t; }
             vTaskDelay(1);
         }
-        if (cur < 0) { diag::log("knoop: geen afstand voor %s", name); return; }
+        if (cur < 0) { diag::log("knoop: geen afstand voor %s", name);
+            static int fails = 0;
+            if (++fails >= 5) kmTodo = false;   // niet eeuwig dezelfde proberen
+            return;
+        }
     }
     if (usb_storage::hostActive()) { skip[0] = 0; return; }
     if (n && buf[n - 1] != '\n') buf[n++] = '\n';
