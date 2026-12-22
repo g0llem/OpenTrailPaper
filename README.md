@@ -13,6 +13,21 @@ Dit is een aangepaste versie van [OpenTrailPaper](https://github.com/RaemondBW/O
 
 *Dit zijn voorbeeldschermen, gemaakt met de tekencode van het apparaat. De stad op de achtergrond is een voorbeeldkaart, geen Nederlandse plaats.*
 
+## Waarom deze fork?
+
+OpenTrailPaper is een mooie, open fietscomputer, maar hij volgt routes als een lijn op de kaart. In Nederland fietsen veel mensen op knooppunten, en daar was hij niet voor gemaakt. Ik wilde een scherm op mijn stuur dat gewoon zegt: bij knooppunt 54 linksaf, naar 77. Zonder abonnement en zonder gedoe met GPX-bestanden.
+
+Deze fork voegt daarom toe:
+
+- navigeren van knooppunt naar knooppunt, met de nummers op de kaart
+- routes van Fietsnetwerk rechtstreeks vanaf de telefoon
+- een gong en gesproken aanwijzingen in het Nederlands
+- een kaart van heel Nederland, waarop ook de eilanden en grote meren kloppen
+
+Het is een aparte versie omdat dit vooral voor Nederland bedoeld is. Al het andere komt van OpenTrailPaper.
+
+**In English:** this fork adds turn-by-turn navigation along the Dutch numbered cycling junctions (*knooppunten*), Dutch voice cues through the phone, and an offline map of the whole of the Netherlands.
+
 ## Wat kan het?
 
 - **Knooppunten van heel Nederland** staan op de SD-kaart. Het apparaat berekent de route zelf.
