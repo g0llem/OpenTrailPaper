@@ -155,13 +155,49 @@ export function waterSection(out, waterWays, seaRings, s, w, n, e) {
   writeFill(out, "WTR2", polys);
 }
 
+// Optional coarser parks for a card holding a whole country (off by default, so
+// the output stays identical to the apps'). Woods and meadows are most of a
+// large tile, and one that outgrows PSRAM draws nothing at all.
+//   OTP_PARK_TOL       largest deviation in metres (Douglas-Peucker)
+//   OTP_PARK_MIN_AREA  smaller areas (m2) are left out
+const PARK_TOL = Number(process.env.OTP_PARK_TOL || 0);
+const PARK_MIN_AREA = Number(process.env.OTP_PARK_MIN_AREA || 0);
+function coarsePark(m) {
+  let area = 0;
+  for (let i = 0, j = m.length - 1; i < m.length; j = i++) area += m[j][0] * m[i][1] - m[i][0] * m[j][1];
+  if (m.length < 3 || Math.abs(area) / 2 < PARK_MIN_AREA) return [];
+  // Split at the point farthest from the start: a ring's ends coincide.
+  let far = 0, fd = -1;
+  for (let i = 1; i < m.length; i++) {
+    const d = Math.hypot(m[i][0] - m[0][0], m[i][1] - m[0][1]);
+    if (d > fd) { fd = d; far = i; }
+  }
+  const keep = new Uint8Array(m.length);
+  keep[0] = keep[far] = keep[m.length - 1] = 1;
+  const stack = [[0, far], [far, m.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop();
+    const [ax, ay] = m[a], dx = m[b][0] - ax, dy = m[b][1] - ay, l2 = dx * dx + dy * dy;
+    let worst = -1, wd = PARK_TOL;
+    for (let i = a + 1; i < b; i++) {
+      const px = m[i][0] - ax, py = m[i][1] - ay;
+      const t = l2 ? Math.max(0, Math.min(1, (px * dx + py * dy) / l2)) : 0;
+      const d = Math.hypot(px - t * dx, py - t * dy);
+      if (d > wd) { wd = d; worst = i; }
+    }
+    if (worst >= 0) { keep[worst] = 1; stack.push([a, worst], [worst, b]); }
+  }
+  return m.filter((_, i) => keep[i]);
+}
+
 // MapBuilder.appendParks
 export function parkSection(out, parkWays, s, w, n, e) {
   const proj = projector(s, w, n);
   const polys = [];
   for (const pts of parkWays) {
     if (!inBox(pts, s, w, n, e)) continue;
-    const m = decimate(proj(pts), SIMPLIFY_M);
+    let m = decimate(proj(pts), SIMPLIFY_M);
+    if (PARK_TOL > 0) m = coarsePark(m);
     if (m.length < 3) continue;
     polys.push(quantise(m));
   }
