@@ -117,3 +117,10 @@ tools/wheel_speed_test/wheel_speed_test
 tools/link_test/link_test
 tools/phone_motion_test/phone_motion_test
 tools/segment_test/segment_test
+
+# Sleutels van de Android-app: nooit in deze openbare repo
+*.keystore
+*.jks
+*.p12
+*sleutel*
+keystore.properties
