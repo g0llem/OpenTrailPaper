@@ -744,6 +744,16 @@ int main(int argc, char** argv) {
     ui::statusBar(s, fb.data(), "PAIRED DEVICES");
     emit("sensors.png");
 
+    {   // Fietsdisplay: bewaarde knooppuntroutes met afstand
+        ListRow k[3] = {};
+        snprintf(k[0].title, 40, "Clear route"); snprintf(k[0].subtitle, 64, "knooppunten.gpx · 31.7 km left"); k[0].inverted = true;
+        snprintf(k[1].title, 40, "Adellijk Achterhoek"); snprintf(k[1].subtitle, 64, "22 knooppunten · rondje"); snprintf(k[1].third, 32, "44,6 km");
+        snprintf(k[2].title, 40, "Fietsroute Veendorpjes rond Emmen"); snprintf(k[2].subtitle, 64, "15 knooppunten · rondje"); snprintf(k[2].third, 32, "31,8 km");
+        clearWhite(fb.data());
+        ui_render_list("NAVIGATE", k, 3, "", fb.data(), false, true);
+        ui::statusBar(s, fb.data(), "NAVIGATE");
+        emit("knoop_lijst.png");
+    }
     // Routes list
     ListRow routes[3] = {};
     snprintf(routes[0].title, sizeof(routes[0].title), "Clear route");

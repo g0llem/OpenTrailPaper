@@ -73,7 +73,8 @@ void requestLoad();
 // Routebibliotheek (/knooppunten/routes): elke route van de telefoon wordt
 // bewaard; het menu Navigate toont ze.
 int libraryCount();
-bool libraryEntry(int i, char* name, size_t cap, int& nStops, bool& loop);
+bool libraryEntry(int i, char* name, size_t cap, int& nStops, bool& loop,
+                  float& km);           // km 0 = nog niet berekend
 bool loadLibrary(int i, bool reversed);   // naar route.txt en laden
 bool deleteLibrary(int i);
 

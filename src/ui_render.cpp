@@ -1497,7 +1497,8 @@ static void fitText(const EpdFont* font, const char* str, int maxW,
 // (20 wide, 28 tall) as the affordance. The block is centred as a unit — the
 // specimen uses align-items:center on a flex row, not fixed baselines.
 static void drawListRowText(int x, int rowY, const char* title, const char* sub,
-                            uint8_t fg, uint8_t* fb) {
+                            uint8_t fg, uint8_t* fb, const char* third = nullptr) {
+    const bool three = third && third[0];
     // "No lowercase in impact. Ever." — the face carries no lowercase glyphs at
     // all, so a title like "Start Ride" silently drew as "S R". Uppercasing here
     // rather than at each call site means no caller can reintroduce it, and the
@@ -1512,8 +1513,11 @@ static void drawListRowText(int x, int rowY, const char* title, const char* sub,
     const int titleH = epdc_digit_height(&Impact_T);
     const int gap = 8;
     const int subH = Arial_B.ascender;
-    const int blockH = titleH + gap + subH;
+    const int blockH = titleH + gap + subH + (three ? gap + subH : 0);
     const int top = rowY + (ui::ROW_H - blockH) / 2;
+    if (three)
+        ui::text(&Arial_B, x, top + titleH + 2 * (gap + subH), third, fb,
+                 EPD_DRAW_ALIGN_LEFT, fg);
     ui::text(&Impact_T, x, top + titleH, title, fb, EPD_DRAW_ALIGN_LEFT, fg);
     ui::text(&Arial_B, x, top + titleH + gap + subH, sub, fb,
              EPD_DRAW_ALIGN_LEFT, fg);
@@ -1687,7 +1691,14 @@ void ui_render_list(const char* title, const ListRow* rows, int count,
             fg = ui::PAPER;
         }
         char t[40], sub[64];
-        fitText(&Impact_T, rows[i].title, textW, t, sizeof(t));
+        // Measured as drawn: the face has capitals only, so a lowercase title
+        // measured as nearly nothing and ran through the marker.
+        char cap[40];
+        size_t cn = 0;
+        for (const char* q = rows[i].title; *q && cn < sizeof(cap) - 1; ++q)
+            cap[cn++] = (*q >= 'a' && *q <= 'z') ? (char)(*q - 32) : *q;
+        cap[cn] = 0;
+        fitText(&Impact_T, cap, textW, t, sizeof(t));
         fitText(&Arial_B, rows[i].subtitle, textW, sub, sizeof(sub));
         // Title on the row's own 24 px inset, subtitle a step below it. Two
         // faces, one voice each: condensed_28 titles, sentence-case body.
@@ -1697,7 +1708,7 @@ void ui_render_list(const char* title, const ListRow* rows, int count,
         // goes away — a row that already shows its turn does not need a second
         // affordance pointing at nothing.
         const int tx = ui::CONTENT_X + ui::CELL_PAD + (turnArrows ? 64 : 0);
-        drawListRowText(tx, y, t, sub, fg, fb);
+        drawListRowText(tx, y, t, sub, fg, fb, rows[i].third);
         if (turnArrows)
             drawTurnArrow(ui::CONTENT_X + ui::CELL_PAD + 24, y + ui::ROW_H / 2,
                           rows[i].title, fg, fb);

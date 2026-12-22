@@ -265,6 +265,7 @@ struct ListRow {
     char title[40];
     char subtitle[64];
     bool inverted;
+    char third[32];      // optional third line (fietsdisplay: route length); "" = none
 };
 // `turnArrows` puts a maneuver arrow at the head of every row and drops the
 // right-edge marker — used by the directions list, where each row IS a turn.

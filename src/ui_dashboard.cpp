@@ -582,6 +582,11 @@ int listTotal = 0;
 int listPinned = 0;
 int knoopLibAt = 0;    // fietsdisplay: list index of the first saved knooppunt route
 int knoopLibN = 0;
+void knoopKmText(float km, char* out, size_t cap) {
+    if (km <= 0) { snprintf(out, cap, "afstand volgt"); return; }
+    snprintf(out, cap, "%.1f km", km);
+    for (char* c = out; *c; ++c) if (*c == '.') *c = ',';
+}
 int knoopSel = -1;     // the saved route picked, for SCREEN_KNOOPROUTE
 
 // Long-press tracking
@@ -2128,10 +2133,12 @@ void renderListScreen(uint8_t* fb) {
                 ListRow& r = rows[count];
                 if (i >= knoopLibAt && i < knoopLibAt + knoopLibN) {
                     char kt[48]; int kn = 0; bool loop = false;
-                    knoop::libraryEntry(i - knoopLibAt, kt, sizeof(kt), kn, loop);
+                    float km = 0;
+                    knoop::libraryEntry(i - knoopLibAt, kt, sizeof(kt), kn, loop, km);
                     snprintf(r.title, sizeof(r.title), "%s", kt);
-                    snprintf(r.subtitle, sizeof(r.subtitle), "knooppunten · %d%s", kn,
+                    snprintf(r.subtitle, sizeof(r.subtitle), "%d knooppunten%s", kn,
                              loop ? " · rondje" : "");
+                    knoopKmText(km, r.third, sizeof(r.third));
                 } else if (i < listPinned) {
                     snprintf(r.title, sizeof(r.title), "Clear route");
                     snprintf(r.subtitle, sizeof(r.subtitle),
@@ -2152,12 +2159,14 @@ void renderListScreen(uint8_t* fb) {
         case SCREEN_KNOOPROUTE: {
             char kt[48]; int kn = 0; bool loop = false;
             static char ktitle[48];
-            if (!knoop::libraryEntry(knoopSel, kt, sizeof(kt), kn, loop)) { screen = SCREEN_ROUTES; break; }
+            float km = 0;
+            if (!knoop::libraryEntry(knoopSel, kt, sizeof(kt), kn, loop, km)) { screen = SCREEN_ROUTES; break; }
             snprintf(ktitle, sizeof(ktitle), "%s", kt);
             title = ktitle;
             footer = "terug: tik buiten de regels";
             snprintf(rows[0].title, sizeof(rows[0].title), "Rijden");
             snprintf(rows[0].subtitle, sizeof(rows[0].subtitle), "zoals gepland · %d knooppunten", kn);
+            knoopKmText(km, rows[0].third, sizeof(rows[0].third));
             snprintf(rows[1].title, sizeof(rows[1].title), "Rijden, andersom");
             snprintf(rows[1].subtitle, sizeof(rows[1].subtitle), "%s",
                      loop ? "het rondje de andere kant op" : "van het laatste naar het eerste knooppunt");

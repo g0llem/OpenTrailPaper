@@ -19,6 +19,7 @@ namespace {
 constexpr int MAP_TOP = ui::STATUS_H;
 constexpr int STRIP_TOP = ui::MAP_STRIP_TOP;   // 3-cell footer below
 constexpr int MAP_BOTTOM = STRIP_TOP;
+constexpr int KNOOP_BAND_H = 52;               // fietsdisplay: ridden / to go
 
 // The fast DU refresh is strictly 1-bit (grays snap to white), so all
 // map ink must be pure black. Road classes differ by width/dash instead.
@@ -820,8 +821,9 @@ void drawRider(int x, int y, float headingDeg, uint8_t* fb) {
     epd_fill_triangle(nx, ny, rx, ry, bx, by, 0x00, fb);
 }
 
-void drawScaleBar(float metersPerPixel, bool miles, uint8_t* fb) {
-    int x = 20, y = MAP_BOTTOM - 26;
+void drawScaleBar(float metersPerPixel, bool miles, uint8_t* fb, bool knoop) {
+    // Fietsdisplay: clear of the slider and the ridden / to-go band.
+    int x = knoop ? 60 : 20, y = MAP_BOTTOM - 26 - (knoop ? KNOOP_BAND_H : 0);
     char buf[16];
     float barM;
     if (miles) {
@@ -1221,7 +1223,7 @@ void ui_render_map(const MapScreenData& map, const RideState& s, uint8_t* fb,
         if (onBase) onBase(fb);
     }
     renderMapTop(map, fb);
-    drawScaleBar(map.metersPerPixel, s.useMiles, fb);
+    drawScaleBar(map.metersPerPixel, s.useMiles, fb, s.knoopActive && map.showRemaining);
     // The turn banner occupies the top of the map, exactly where the compass
     // lives (compass spans y 78..146; the banner runs to y 202), so the north
     // indicator was drawn underneath it and invisible while navigating. Drop it
@@ -1302,31 +1304,38 @@ void ui_render_map(const MapScreenData& map, const RideState& s, uint8_t* fb,
     const bool knoop = s.knoopActive && map.showRemaining;
     if (knoop) {
         f3[0] = DF_KNOOP_NEXT; f3[1] = DF_KNOOP_DIST; f3[2] = DF_SPEED;
-        const int barH = 44, by = STRIP_TOP - barH;
-        epd_fill_rect({0, by, W, barH}, ui::PAPER, fb);
-        epd_fill_rect({0, by, W, 2}, ui::INK, fb);
         float total = s.knoopTotalKm > 0 ? s.knoopTotalKm : s.routeRemainingKm;
         float left = s.routeRemainingKm;
         if (left > total) total = left;
         float done = total - left;
-        char lt[16], rt[16];
-        snprintf(lt, sizeof(lt), "%.1f km", done);
-        snprintf(rt, sizeof(rt), "%.1f km", left);
+
+        // Band above the cells: ridden on the left, still to go on the right.
+        const int barH = KNOOP_BAND_H, by = STRIP_TOP - barH;
+        epd_fill_rect({0, by, W, barH}, ui::PAPER, fb);
+        epd_fill_rect({0, by, W, 3}, ui::INK, fb);
+        char lt[24], rt[24];
+        snprintf(lt, sizeof(lt), "GEREDEN %.1f KM", done);
+        snprintf(rt, sizeof(rt), "NOG %.1f KM", left);
         for (char* c = lt; *c; ++c) if (*c == '.') *c = ',';
         for (char* c = rt; *c; ++c) if (*c == '.') *c = ',';
-        const int tx = ui::CONTENT_X, tw = 116;
-        const int bx = tx + tw, bw = ui::CONTENT_W - 2 * tw;
-        const int baseY = by + barH / 2 + 10;
-        ui::text(&Arial_B, tx, baseY, lt, fb, EPD_DRAW_ALIGN_LEFT, ui::INK);
-        ui::text(&Arial_B, ui::CONTENT_X + ui::CONTENT_W, baseY, rt, fb,
+        const int baseY = by + 3 + (barH - 3 + epdc_digit_height(&Impact_T)) / 2;
+        ui::text(&Impact_T, ui::CONTENT_X, baseY, lt, fb, EPD_DRAW_ALIGN_LEFT, ui::INK);
+        ui::text(&Impact_T, ui::CONTENT_X + ui::CONTENT_W, baseY, rt, fb,
                  EPD_DRAW_ALIGN_RIGHT, ui::INK);
-        const int barY = by + 12, barHH = barH - 24 + 4;
-        epd_draw_rect({bx, barY, bw, barHH}, ui::INK, fb);
-        epd_draw_rect({bx + 1, barY + 1, bw - 2, barHH - 2}, ui::INK, fb);
-        int fillW = total > 0 ? (int)((bw - 6) * (done / total)) : 0;
-        if (fillW < 0) fillW = 0;
-        if (fillW > bw - 6) fillW = bw - 6;
-        if (fillW > 0) epd_fill_rect({bx + 3, barY + 3, fillW, barHH - 6}, ui::INK, fb);
+
+        // Slider up the left edge: fills from the bottom (start) to the top
+        // (end of the route), a wide mark at where the rider is.
+        const int vx = 12, vw = 24, vTop = 228, vBot = by - 16, vh = vBot - vTop;
+        epd_fill_rect({vx - 5, vTop - 5, vw + 10, vh + 10}, ui::PAPER, fb);
+        for (int e = 0; e < 3; ++e)
+            epd_draw_rect({vx + e, vTop + e, vw - 2 * e, vh - 2 * e}, ui::INK, fb);
+        int fh = total > 0 ? (int)((vh - 6) * (done / total)) : 0;
+        if (fh < 0) fh = 0;
+        if (fh > vh - 6) fh = vh - 6;
+        if (fh > 0) epd_fill_rect({vx + 3, vBot - 3 - fh, vw - 6, fh}, ui::INK, fb);
+        int my = vBot - 3 - fh;
+        epd_fill_rect({vx - 9, my - 8, vw + 26, 16}, ui::PAPER, fb);
+        epd_fill_rect({vx - 6, my - 5, vw + 20, 10}, ui::INK, fb);
     }
 
     char vals[3][24];
