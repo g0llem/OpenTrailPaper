@@ -166,6 +166,12 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- Fietsdisplay: keeps the link and the spoken cues alive, screen off. -->
+        <service
+            android:name=".ble.LinkKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
         <service
             android:name=".transfer.TransferService"
             android:exported="false"

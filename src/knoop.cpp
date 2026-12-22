@@ -57,7 +57,13 @@ struct Mark { float lat, lon; uint16_t num; };
 Mark* marks = nullptr;
 int nMarks = 0;
 double firstLat = 0, firstLon = 0;  // het eerste knooppunt, doel van de aanloop
-bool firstReached = false;          // eenmaal binnen 30 m: geen aanloop meer
+float lastHopM = 0;                 // lengte van het laatste stuk (vorige -> laatste)
+bool isLoop = false;
+char startText[routes::MANEUVER_TEXT] = "";   // melding bij het beginpunt, met richting zodra bekend
+// Wat er over het knooppunt in de balk al naar de telefoon is.
+char cueSeen[routes::MANEUVER_TEXT] = "";
+char cuePrev[routes::MANEUVER_TEXT] = "";     // de vorige: niet nog eens als de GPS even terugspringt
+bool saidNear = false, saidAt = false, startNear = false, startAt = false;
 // De knooppunten van route.txt zoals gebouwd, met hun plek in het netwerk:
 // om bij een rondje in te stappen bij het knooppunt dat het dichtst bij is.
 uint16_t builtStops[MAX_STOPS];
@@ -254,6 +260,7 @@ bool wantLoad = false;
 // instappunt). Na uitgaan en weer aanzetten gaat hij daarmee verder.
 const char* KNOOP_ACTIVE = "/knooppunten/actief.txt";
 bool savedActive = false;   // actief.txt geschreven in deze sessie
+bool savedHeld = false;     // ... toen nog op weg naar het begin
 bool sawOurs = false;      // alleen laden als de rijder het vraagt of de telefoon hem net stuurde
 uint32_t availSig = 0;      // route.txt die klaarstaat (0 = geen)
 int availStops = 0;
@@ -338,6 +345,7 @@ bool build(const uint16_t* stops, int nStops, double lat, double lon) {
         int32_t tgt = shortestTo((uint32_t)cur, stops[s]);
         if (tgt < 0) { setMsg(State::Failed, "geen weg van %u naar %u", stops[s - 1], stops[s]); return false; }
         totalM += dist[tgt];
+        lastHopM = dist[tgt];
         int start = nLegs, k = 0;
         for (int32_t x = tgt; x != cur; x = prevNode[x]) ++k;
         if (nLegs + k > MAX_LEGS) { setMsg(State::Failed, "route te lang"); return false; }
@@ -381,7 +389,6 @@ bool build(const uint16_t* stops, int nStops, double lat, double lon) {
     {
         const Node& a = nodes[legs[0].from];
         firstLat = a.latE6 / 1e6; firstLon = a.lonE6 / 1e6;
-        firstReached = false;
         if (marks) marks[nMarks++] = { (float)firstLat, (float)firstLon, a.num };
         // Melding bij het eerste knooppunt: welke kant op hangt af van waar je
         // vandaan komt, dus alleen het nummer waar je heen moet.
@@ -389,6 +396,7 @@ bool build(const uint16_t* stops, int nStops, double lat, double lon) {
         c.lat = firstLat; c.lon = firstLon;
         snprintf(c.text, sizeof(c.text), "Knooppunt %u: start, volg de pijlen naar %u",
                  a.num, nodes[legs[0].to].num);
+        snprintf(startText, sizeof(startText), "%s", c.text);
     }
 
     sdLock();
@@ -445,6 +453,10 @@ bool build(const uint16_t* stops, int nStops, double lat, double lon) {
     routes::clearManeuvers();
     for (int i = 0; i < nCues; ++i) routes::addManeuver(cues[i].lat, cues[i].lon, cues[i].text);
     routes::finishManeuvers();           // toont "Start navigation?"
+    isLoop = builtN >= 3 && builtStopNode[0] == builtStopNode[builtN - 1];
+    routes::setStartHold(isLoop ? lastHopM : 0);
+    cueSeen[0] = cuePrev[0] = 0;
+    saidNear = saidAt = startNear = startAt = false;
 
     builtTotalKm = totalM / 1000.0f;
     builtFirst = stops[0];
@@ -467,6 +479,8 @@ static bool resumeActive(uint32_t sig) {
     char* p = buf;
     uint32_t s = strtoul(p, &p, 16);
     if (s != sig) return false;               // andere route.txt: niet hervatten
+    while (*p == ' ') ++p;
+    const bool started = *p != 'a';           // "a" = nog in de aanloop
     double la = 0, lo = 0;
     char* at = strchr(p, '@');
     if (!at) return false;
@@ -484,8 +498,10 @@ static bool resumeActive(uint32_t sig) {
     rotateDone = true;                        // instappunt ligt al vast
     if (!build(st2, k, la, lo)) return false;
     builtSig = sig;
+    if (started) routes::releaseStart();
     routes::startNav();                       // geen vraag: gewoon verder
     savedActive = true;
+    savedHeld = !started;
     diag::log("knoop: route hervat (%d knooppunten)", k);
     return true;
 }
@@ -494,7 +510,8 @@ static void saveActive() {
     if (builtN < 2) return;
     const Node& a = nodes[builtStopNode[0]];
     char buf[400];
-    int len = snprintf(buf, sizeof(buf), "%08lx\n@%.6f,%.6f\n", (unsigned long)builtSig,
+    savedHeld = routes::startHeld();
+    int len = snprintf(buf, sizeof(buf), "%08lx %c\n@%.6f,%.6f\n", (unsigned long)builtSig, savedHeld ? 'a' : 'r',
                        a.latE6 / 1e6, a.lonE6 / 1e6);
     for (int i = 0; i < builtN && len < (int)sizeof(buf) - 8; ++i)
         len += snprintf(buf + len, sizeof(buf) - len, "%u ", builtStops[i]);
@@ -584,6 +601,7 @@ void tick() {
 
     build(stops, nStops, lat, lon);
     builtSig = sig;                      // ook bij een fout: niet elke 5 s opnieuw
+    maybeStartNearest();                 // meteen, vóór de rijder op Start tikt
 }
 
 State state() { return st; }
@@ -619,23 +637,72 @@ bool mark(int i, double& lat, double& lon, uint16_t& num) {
 
 bool approach(double lat, double lon, int progressIdx,
               double& tLat, double& tLon, float& distM) {
-    if (st != State::Built || !ours() || firstReached) return false;
-    distM = (float)havM(lat, lon, firstLat, firstLon);
+    (void)progressIdx;
     // Aangekomen bij het eerste knooppunt, of al een stuk de route op.
-    if (distM < 30 || progressIdx > 5) { firstReached = true; return false; }
+    if (st != State::Built || !ours() || !routes::startHeld()) return false;
+    distM = (float)havM(lat, lon, firstLat, firstLon);
     tLat = firstLat; tLon = firstLon;
     return true;
 }
 
-static char cueSeen[routes::MANEUVER_TEXT] = "";
-static bool saidNear = false, saidAt = false;
 constexpr float NEAR_M = 150, AT_M = 25;
+
+// De volgende afslag, met bij het beginpunt de tekst mét richting.
+bool nextCue(char* instr, int cap, float& d) {
+    if (!routes::nextTurn(instr, cap, d)) return false;
+    if (st == State::Built && ours() && strstr(instr, ": start,")) snprintf(instr, cap, "%s", startText);
+    return true;
+}
+
+// Bij het beginpunt aankomen: welke kant op? De route begint daar, dus de
+// afslag hangt af van waar de rijder vandaan komt. Rijdt hij over het laatste
+// stuk van het rondje, dan telt de richting van die weg; anders de lijn van
+// zijn positie naar het knooppunt.
+static void startDirection(double lat, double lon, float distM) {
+    const int n = routes::pointCount();
+    if (n < 2 || builtN < 2 || distM < 40) return;     // te dichtbij: laten staan
+    double la, lo, pla, plo;
+    double inb = bearingDeg(lat, lon, firstLat, firstLon);
+    if (isLoop) {
+        double ref_la = 0, ref_lo = 0; bool haveRef = false, onTail = false;
+        double acc = 0, bestD = 1e9;
+        const double cosL = cos(lat * M_PI / 180), K = 111320;
+        routes::point(n - 1, pla, plo);
+        for (int i = n - 2; i >= 0 && acc < 400; --i) {
+            routes::point(i, la, lo);
+            acc += havM(la, lo, pla, plo);
+            if (!haveRef && acc >= REF_M) { ref_la = la; ref_lo = lo; haveRef = true; }
+            double ax = (la - lat) * K, ay = (lo - lon) * K * cosL;
+            double bx = (pla - lat) * K, by = (plo - lon) * K * cosL;
+            double dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+            double t = L2 > 0 ? -(ax * dx + ay * dy) / L2 : 0;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            double dd = hypot(ax + t * dx, ay + t * dy);
+            if (dd < bestD) bestD = dd;
+            pla = la; plo = lo;
+        }
+        onTail = haveRef && bestD < 25;
+        if (onTail) inb = bearingDeg(ref_la, ref_lo, firstLat, firstLon);
+    }
+    double acc = 0;
+    routes::point(0, pla, plo);
+    la = pla; lo = plo;
+    for (int i = 1; i < n && acc < REF_M; ++i) {
+        routes::point(i, la, lo);
+        acc += havM(la, lo, pla, plo);
+        pla = la; plo = lo;
+    }
+    double t = fmod(bearingDeg(firstLat, firstLon, la, lo) - inb + 540.0, 360.0) - 180.0;
+    const char* w = fabs(t) > 160 ? "omkeren" : turnWord(t);
+    snprintf(startText, sizeof(startText), "Knooppunt %u: %s naar %u", builtStops[0], w, builtStops[1]);
+}
 
 void announce() {
     // Onderweg vasthouden / na afloop loslaten (zie actief.txt).
     if (st == State::Built && ours()) {
         sawOurs = true;
-        if (routes::navActive() && !savedActive && !usb_storage::hostActive()) {
+        if (routes::navActive() && (!savedActive || savedHeld != routes::startHeld()) &&
+            !usb_storage::hostActive()) {
             saveActive();
             savedActive = true;
         } else if (savedActive && !routes::navActive() && !routes::navPending() &&
@@ -650,10 +717,32 @@ void announce() {
     if (st != State::Built || !ours() || !routes::navActive()) return;
     char instr[routes::MANEUVER_TEXT];
     float d = 0;
+    // Op weg naar het beginpunt: bij het naderen en bij aankomst de richting.
+    // (Aankomst laat de start los, dus die melding komt vlak daarna.)
+    RideState rs = g_state.snapshot();
+    const bool pos = rs.gpsFix || rs.phoneFixValid;
+    const double plat = rs.gpsFix ? rs.latitude : rs.phoneLat;
+    const double plon = rs.gpsFix ? rs.longitude : rs.phoneLon;
+    if (routes::startHeld()) {
+        if (!pos) return;
+        d = (float)havM(plat, plon, firstLat, firstLon);
+        if (d > NEAR_M * 1.5f) { startNear = false; return; }
+        if (d <= NEAR_M) {
+            startDirection(plat, plon, d);
+            if (!startNear) { startNear = true; phone_link::pushKnoopCue(startText, (uint32_t)d, 0); }
+        }
+        return;
+    }
     if (!routes::nextTurn(instr, sizeof(instr), d)) return;
+    if (strstr(instr, ": start,")) {              // aangekomen bij het beginpunt
+        if (!startAt) { startAt = true; phone_link::pushKnoopCue(startText, 10, 0); }
+        return;
+    }
     if (strcmp(instr, cueSeen) != 0) {            // volgende knooppunt
-        strncpy(cueSeen, instr, sizeof(cueSeen) - 1);
-        saidNear = saidAt = false;
+        const bool back = strcmp(instr, cuePrev) == 0;
+        snprintf(cuePrev, sizeof(cuePrev), "%s", cueSeen);
+        snprintf(cueSeen, sizeof(cueSeen), "%s", instr);
+        saidNear = saidAt = back;
         // Al dichtbij bij het wisselen (knooppunten vlak na elkaar): niet
         // eerst "nadert" en meteen "bij" — alleen wat nog klopt.
     }
@@ -670,7 +759,12 @@ bool testCue() {
     if (st != State::Built || !ours()) return false;
     char instr[routes::MANEUVER_TEXT];
     float d = 0;
-    if (!routes::nextTurn(instr, sizeof(instr), d)) return false;
+    if (!nextCue(instr, sizeof(instr), d)) return false;
+    if (routes::startHeld()) {
+        RideState rs = g_state.snapshot();
+        if (rs.gpsFix) d = (float)havM(rs.latitude, rs.longitude, firstLat, firstLon);
+        else if (rs.phoneFixValid) d = (float)havM(rs.phoneLat, rs.phoneLon, firstLat, firstLon);
+    }
     phone_link::pushKnoopCue(instr, (uint32_t)(d > 0 ? d : 0), 2);
     return true;
 }

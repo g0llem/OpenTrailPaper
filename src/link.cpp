@@ -110,6 +110,7 @@ portMUX_TYPE knoopMux = portMUX_INITIALIZER_UNLOCKED;
 char knoopText[64];
 uint32_t knoopDist = 0, knoopKind = 0;
 bool knoopPending = false;
+uint32_t knoopAtMs = 0;
 
 
 // --- Link task side -------------------------------------------------------
@@ -1959,6 +1960,8 @@ void servicePushes() {
             strncpy(kc.text, knoopText, sizeof(kc.text) - 1);
             kc.dist_m = knoopDist;
             kc.kind = knoopKind;
+            // The phone was away when this was due: too late to speak it now.
+            if (millis() - knoopAtMs > 8000) have = false;
         }
         portEXIT_CRITICAL(&knoopMux);
         if (have) {
@@ -2114,12 +2117,17 @@ bool active() {
 void push(uint32_t what) { pushMask.fetch_or(what); }
 
 void pushKnoopCue(const char* text, uint32_t distM, uint32_t kind) {
+    if (!ble_server::isPhoneConnected()) {
+        diag::log("knoop: geen telefoon verbonden, niet gemeld: %s", text);
+        return;
+    }
     portENTER_CRITICAL(&knoopMux);
     strncpy(knoopText, text, sizeof(knoopText) - 1);
     knoopText[sizeof(knoopText) - 1] = 0;
     knoopDist = distM;
     knoopKind = kind;
     knoopPending = true;
+    knoopAtMs = millis();
     portEXIT_CRITICAL(&knoopMux);
 }
 

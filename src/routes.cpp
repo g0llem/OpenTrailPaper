@@ -111,6 +111,12 @@ constexpr float WINDOW_FWD_M = 2000.0f;
 
 // First route index at or past `m` metres along. cumM is monotonic, so binary
 // search. Clamped to a valid index.
+int indexAtAlong(float m);
+bool startHold = false;
+float startTailM = 0.0f;       // > 0 while the end of a loop must not be matched
+float joinBaseM = -1.0f, joinLastM = -1.0f;
+constexpr float START_REACHED_M = 30.0f, JOIN_M = 200.0f;
+
 int indexAtAlong(float m) {
     if (nPts <= 1) return 0;
     if (m <= 0) return 0;
@@ -287,6 +293,7 @@ int list(char names[][MAX_NAME], int maxNames) {
 }
 
 bool load(const char* filename) {
+    startHold = false; startTailM = 0.0f;
     if (!ensureBuffers()) return false;
 
     char path[64];
@@ -422,7 +429,43 @@ bool loadFromMemory(const char* name, const char* gpx, size_t len) {
     return true;
 }
 
+void setStartHold(float tailM) {
+    startTailM = tailM;
+    joinBaseM = joinLastM = -1.0f;
+    progIdx = 0;
+    progAlongM = 0.0f;
+    curManeuver = 0;
+    offRouteFixes = 0;
+    startHold = true;
+}
+void releaseStart() { startHold = false; startTailM = 0.0f; }
+bool startHeld() { return startHold; }
+
+// One fix while held. True = still waiting at the start.
+static bool holdAtStart(double lat, double lon) {
+    if (haversineM(lat, lon, latArr[0], lonArr[0]) <= START_REACHED_M) {
+        startHold = false;             // progress is 0: exactly right here
+        return false;
+    }
+    const float total = cumM[nPts - 1];
+    int to = startTailM > 0 ? indexAtAlong(total - startTailM) + 1 : nPts;
+    float t, d2;
+    int seg = nearestSegment(lat, lon, 0, to, t, d2);
+    offRouteM = sqrtf(d2);
+    if (seg < 0 || d2 > 35.0f * 35.0f) { joinBaseM = joinLastM = -1.0f; return true; }
+    float along = cumM[seg] + t * (cumM[seg + 1] - cumM[seg]);
+    // Going back along it, or a jump to another leg: start counting again.
+    if (joinBaseM < 0 || along < joinBaseM || fabsf(along - joinLastM) > 100.0f) joinBaseM = along;
+    joinLastM = along;
+    if (along - joinBaseM < JOIN_M) return true;
+    startHold = false;
+    progIdx = seg;
+    progAlongM = along;
+    return false;
+}
+
 void clearRoute() {
+    releaseStart();
     nPts = 0;
     progIdx = 0;
     progAlongM = 0.0f;
@@ -446,6 +489,7 @@ void point(int i, double& lat, double& lon) {
 
 void updateProgress(double lat, double lon) {
     if (!active()) return;
+    if (startHold && holdAtStart(lat, lon)) return;
     int prev = progIdx;
 
     // Project the rider onto the route, searching a window around where they
@@ -480,7 +524,13 @@ void updateProgress(double lat, double lon) {
     if (d2 > 60.0f * 60.0f) {
         if (++offRouteFixes >= 4) {
             float fd2, ft;
-            int fseg = nearestSegment(lat, lon, 0, nPts, ft, fd2);
+            // Just started a loop: the line's end lies right here too.
+            int last = nPts;
+            if (startTailM > 0) {
+                if (progAlongM < 1000.0f) last = indexAtAlong(cumM[nPts - 1] - startTailM) + 1;
+                else startTailM = 0.0f;
+            }
+            int fseg = nearestSegment(lat, lon, 0, last, ft, fd2);
             if (fseg >= 0 && fd2 < d2 * 0.25f) {
                 idx = fseg;
                 segT = ft;
@@ -518,6 +568,7 @@ void updateProgress(double lat, double lon) {
 // --- Maneuvers / navigation ---------------------------------------------
 
 void clearManeuvers() {
+    releaseStart();
     nManeuvers = 0;
     curManeuver = 0;
     pendingNav = false;

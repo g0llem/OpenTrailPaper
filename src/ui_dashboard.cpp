@@ -221,7 +221,7 @@ bool meshNoticeShown() {
     if (routes::navActive()) {
         char instr[routes::MANEUVER_TEXT];
         float dist = 0;
-        if (routes::nextTurn(instr, sizeof(instr), dist) &&
+        if (knoop::nextCue(instr, sizeof(instr), dist) &&
             dist <= kNoticeYieldsToTurnM)
             return false;
     }
@@ -1946,7 +1946,7 @@ void drawNavBanner(uint8_t* fb, float onlyWithinM) {
     if (!routes::navActive()) return;
     char instr[routes::MANEUVER_TEXT];
     float dist = 0;
-    if (routes::nextTurn(instr, sizeof(instr), dist)) {
+    if (knoop::nextCue(instr, sizeof(instr), dist)) {
         // Fietsdisplay: still on the way to the first knooppunt — the route's
         // own distance is 0 there (not on the line yet); show the real one.
         {

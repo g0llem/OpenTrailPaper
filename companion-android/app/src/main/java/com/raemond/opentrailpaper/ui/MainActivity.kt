@@ -69,6 +69,10 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         TransferCenter.appVisible = true
         TransferCenter.requestNotificationPermission = ::askForNotificationsOnce
+        val ble = com.raemond.opentrailpaper.OpenTrailPaperApp.instance.ble
+        if (ble.state == com.raemond.opentrailpaper.ble.BleManager.ConnState.CONNECTED) {
+            com.raemond.opentrailpaper.ble.LinkKeepAliveService.start(this)
+        }
     }
 
     override fun onStop() {

@@ -1412,6 +1412,8 @@ class BleManager(
         rememberPairedDevice()   // an authenticated read: the device has our bond
         state = ConnState.CONNECTED
         startLocationStream()   // warm-start + live fallback position
+        // Fietsdisplay: stay alive with the screen off, for the spoken cues.
+        if (com.raemond.opentrailpaper.transfer.TransferCenter.appVisible) LinkKeepAliveService.start(app)
     }
 
     /**
@@ -4605,7 +4607,8 @@ class BleManager(
         rideServiceRunning = shouldRun
         val intent = Intent(app, RideLocationService::class.java)
         if (shouldRun) {
-            ContextCompat.startForegroundService(app, intent)
+            // Android refuses this with the app in the background: not worth a crash.
+            runCatching { ContextCompat.startForegroundService(app, intent) }
             beginLocationUpdates()   // re-request at the tighter recording interval
         } else {
             app.stopService(intent)

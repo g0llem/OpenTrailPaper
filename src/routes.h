@@ -51,6 +51,15 @@ void startNav();      // enter active turn-by-turn
 void dismissNav();    // keep the route drawn but stop prompting/navigating
 bool navActive();
 
+// Fietsdisplay: a loop starts and ends at the same spot, so a rider on the way
+// to the start projects onto the END of the line and was told "end of route".
+// While held, progress stays at 0 until the rider reaches the first point, or
+// has clearly joined the line further on (200 m along it). `tailM` = length of
+// the last stretch back to the start: never a place to join.
+void setStartHold(float tailM);
+void releaseStart();
+bool startHeld();
+
 // Next turn relative to the current position (set by updateProgress).
 // Returns false when there is no upcoming maneuver.
 bool nextTurn(char* instruction, int textLen, float& distanceM);

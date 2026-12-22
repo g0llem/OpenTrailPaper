@@ -55,6 +55,9 @@ bool mark(int i, double& lat, double& lon, uint16_t& num);
 bool approach(double lat, double lon, int progressIdx,
               double& tLat, double& tLon, float& distM);
 
+// Als routes::nextTurn, maar bij het beginpunt met de richting erin.
+bool nextCue(char* instr, int cap, float& distM);
+
 // Elke lus: bij het naderen (≈150 m) en bereiken (≈25 m) van een knooppunt
 // een melding naar de telefoon, voor de gong en de spraak.
 void announce();
