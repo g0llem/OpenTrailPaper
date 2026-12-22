@@ -63,6 +63,7 @@ char startText[routes::MANEUVER_TEXT] = "";   // melding bij het beginpunt, met 
 // Wat er over het knooppunt in de balk al naar de telefoon is.
 char cueSeen[routes::MANEUVER_TEXT] = "";
 char cuePrev[routes::MANEUVER_TEXT] = "";     // de vorige: niet nog eens als de GPS even terugspringt
+bool prevNear = false, prevAt = false;           // ... met wat daarover al gemeld is
 bool saidNear = false, saidAt = false, startNear = false, startAt = false;
 // De knooppunten van route.txt zoals gebouwd, met hun plek in het netwerk:
 // om bij een rondje in te stappen bij het knooppunt dat het dichtst bij is.
@@ -456,7 +457,7 @@ bool build(const uint16_t* stops, int nStops, double lat, double lon) {
     isLoop = builtN >= 3 && builtStopNode[0] == builtStopNode[builtN - 1];
     routes::setStartHold(isLoop ? lastHopM : 0);
     cueSeen[0] = cuePrev[0] = 0;
-    saidNear = saidAt = startNear = startAt = false;
+    saidNear = saidAt = prevNear = prevAt = startNear = startAt = false;
 
     builtTotalKm = totalM / 1000.0f;
     builtFirst = stops[0];
@@ -740,9 +741,18 @@ void announce() {
     }
     if (strcmp(instr, cueSeen) != 0) {            // volgende knooppunt
         const bool back = strcmp(instr, cuePrev) == 0;
+        // Voorbij zonder ooit binnen 25 m te zijn (heen- en terugweg vlak
+        // naast elkaar): de gong alsnog.
+        if (!back && saidNear && !saidAt) {
+            saidAt = true;
+            phone_link::pushKnoopCue(cueSeen, 0, 1);
+        }
+        const bool n = saidNear, a = saidAt;
+        saidNear = back && prevNear;
+        saidAt = back && prevAt;
+        prevNear = n; prevAt = a;
         snprintf(cuePrev, sizeof(cuePrev), "%s", cueSeen);
         snprintf(cueSeen, sizeof(cueSeen), "%s", instr);
-        saidNear = saidAt = back;
         // Al dichtbij bij het wisselen (knooppunten vlak na elkaar): niet
         // eerst "nadert" en meteen "bij" — alleen wat nog klopt.
     }
