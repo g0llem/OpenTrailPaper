@@ -79,7 +79,7 @@ object KnoopVoice {
         val core = if (m != null) {
             val (n, what, to) = m.destructured
             when {
-                what.startsWith("start") -> "Knooppunt $n is het begin. Volg de pijlen naar $to."
+                what.startsWith("start") -> "Knooppunt $n is het begin, volg daarna de pijlen naar $to."
                 what.startsWith("einde") -> "Bij knooppunt $n is het einde van de route."
                 to.isNotEmpty() -> "bij knooppunt $n $what, naar $to."
                 else -> "bij knooppunt $n $what."

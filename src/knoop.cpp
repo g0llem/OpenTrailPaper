@@ -395,7 +395,7 @@ bool build(const uint16_t* stops, int nStops, double lat, double lon) {
         // vandaan komt, dus alleen het nummer waar je heen moet.
         Cue& c = cues[nCues++];
         c.lat = firstLat; c.lon = firstLon;
-        snprintf(c.text, sizeof(c.text), "Knooppunt %u: start, volg de pijlen naar %u",
+        snprintf(c.text, sizeof(c.text), "Knooppunt %u: start, daarna pijlen naar %u",
                  a.num, nodes[legs[0].to].num);
         snprintf(startText, sizeof(startText), "%s", c.text);
     }
@@ -536,7 +536,8 @@ static void maybeStartNearest() {
     if (rotateDone || st != State::Built || builtN < 3) return;
     if (builtStops[0] != builtStops[builtN - 1] ||
         builtStopNode[0] != builtStopNode[builtN - 1]) { rotateDone = true; return; }   // geen rondje
-    if (routes::navActive()) { rotateDone = true; return; }   // al onderweg: niet meer schuiven
+    const bool nav = routes::navActive();
+    if (nav && !routes::startHeld()) { rotateDone = true; return; }   // al onderweg: niet meer schuiven
     RideState rs = g_state.snapshot();
     double lat, lon;
     if (rs.gpsFix) { lat = rs.latitude; lon = rs.longitude; }
@@ -557,7 +558,10 @@ static void maybeStartNearest() {
     for (int k = 0; k <= best; ++k) rot[n++] = builtStops[k];
     const Node& s0 = nodes[builtStopNode[best]];
     diag::log("knoop: rondje begint nu bij %u (%.1f km van je)", rot[0], bestD / 1000.0);
-    build(rot, n, s0.latE6 / 1e6, s0.lonE6 / 1e6);
+    if (build(rot, n, s0.latE6 / 1e6, s0.lonE6 / 1e6) && nav) {
+        routes::startNav();                  // was al op Start getikt, vóór er een positie was
+        savedActive = false;                 // actief.txt opnieuw, met dit begin
+    }
 }
 
 static bool kmTodo = true;             // er kan een route zonder afstand staan
