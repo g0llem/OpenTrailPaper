@@ -9,7 +9,7 @@ Dit is een aangepaste versie van [OpenTrailPaper](https://github.com/RaemondBW/O
 | Onderweg | Naar het begin | Je routes |
 |:---:|:---:|:---:|
 | <img src="afbeeldingen/navigeren.png" width="230" alt="Kaart met een dikke routelijn en pijlen naar knooppunt 50 en 51, en een voortgangsbalk links"> | <img src="afbeeldingen/naar-de-start.png" width="230" alt="Stippellijn van je positie naar het beginknooppunt 56"> | <img src="afbeeldingen/routes.png" width="230" alt="Lijst met bewaarde routes en hun afstand"> |
-| De dikke lijn is je route, met het volgende knooppunt en de afstand ernaartoe. | De stippellijn wijst naar het knooppunt waar de route begint. | Bewaarde routes, met aantal knooppunten en lengte. |
+| De dikke lijn is je route. Onderaan staan de gereden en resterende kilometers, het volgende knooppunt en de afstand ernaartoe. | De stippellijn wijst naar het knooppunt waar de route begint. | Bewaarde routes, met aantal knooppunten en lengte. |
 
 *Dit zijn voorbeeldschermen, gemaakt met de tekencode van het apparaat. De stad op de achtergrond is een voorbeeldkaart, geen Nederlandse plaats.*
 
@@ -19,7 +19,7 @@ Dit is een aangepaste versie van [OpenTrailPaper](https://github.com/RaemondBW/O
 - **Routes van Fietsnetwerk:** deel een route op je telefoon met de app en stuur hem door. Losse knooppuntnummers kan ook.
 - **Rondjes** beginnen bij het dichtstbijzijnde knooppunt, en je kunt ze ook andersom rijden.
 - **Geluid via je telefoon:** een gong en een gesproken aanwijzing, zoals "Over 150 meter, bij knooppunt 54 linksaf, naar 77".
-- **Voortgang:** een balk op de kaart met gereden en resterende kilometers.
+- **Voortgang:** onder de kaart staat in tekst hoeveel kilometer je hebt gereden en hoeveel je nog moet. Links loopt een smalle balk van onder naar boven vol.
 - **Hervatten:** gaat het apparaat uit tijdens een rit, dan gaat hij daarna verder waar je was.
 - **Zuinig:** na 10 minuten zonder beweging of bediening gaat hij vanzelf uit.
 
