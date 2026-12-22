@@ -499,7 +499,7 @@ static bool resumeActive(uint32_t sig) {
     rotateDone = true;                        // instappunt ligt al vast
     if (!build(st2, k, la, lo)) return false;
     builtSig = sig;
-    if (started) routes::releaseStart();
+    if (started) { routes::releaseStart(); startAt = true; }   // begin is al geweest
     routes::startNav();                       // geen vraag: gewoon verder
     savedActive = true;
     savedHeld = !started;
