@@ -82,7 +82,7 @@ De app staat los van de officiële OpenTrailPaper-app. Bied een app of website e
 |---|---|
 | BOOT, kort | rit starten of stoppen |
 | BOOT, 2 seconden vasthouden | uitzetten |
-| PWR | aanzetten (de USB-kabel aansluiten werkt ook) |
+| PWR, 2 seconden vasthouden | aanzetten; wacht daarna 10 seconden (de USB-kabel aansluiten werkt ook) |
 | Home, onder het scherm | wisselen tussen dashboard en kaart |
 | Zijknop | verlichting |
 

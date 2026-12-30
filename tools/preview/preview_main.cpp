@@ -533,6 +533,8 @@ int main(int argc, char** argv) {
     ui_render_map_features(map, s, fb.data());
     ui_render_shutdown_screen(fb.data());
     emit("powered_off.png");
+    ui_render_shutdown_screen(fb.data(), true);
+    emit("powered_off_usb.png");
 
     // Shutdown tap acknowledgment band (instant feedback before the slow save)
     clearWhite(fb.data());

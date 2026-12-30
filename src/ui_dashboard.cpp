@@ -390,7 +390,9 @@ void renderFarewell(uint8_t* fb) {
               (int)mapMpp, (unsigned long)(t1 - t0), (unsigned long)(millis() - t1), map.projectedTiles,
               map.wantedTiles, map.featureCount, map.waterCount, map.parkCount,
               map.partial ? " CUT" : "", map.hasMap ? "" : " NOMAP", map.centerLat, map.centerLon);
-    ui_render_shutdown_screen(fb);
+    bool usb = false;
+    if (!board_usb_power_present(usb)) usb = false;
+    ui_render_shutdown_screen(fb, usb);
 }
 
 void shutdownDevice(uint8_t* fb, const char* reason) {
@@ -552,7 +554,7 @@ void shutdownDevice(uint8_t* fb, const char* reason) {
     esp_sleep_enable_ext0_wakeup((gpio_num_t)BOARD_BOOT_BTN, 0);
     diag::storageStage(7);
     // Fietsdisplay: on battery, disconnect it. That ends here. With USB in, the
-    // device sleeps as before (and charges), and looks every ten minutes whether
+    // device sleeps as before (and charges), and looks every minute whether
     // the cable has gone, because sleeping on the battery empties it in days.
     {
         bool usb = false;

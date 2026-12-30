@@ -2136,7 +2136,7 @@ void ui_render_shutdown_ack(bool savingRide, uint8_t* fb) {
 
 static void drawAppIcon(int cx, int topY, int height, uint8_t* fb, bool halo);
 
-void ui_render_shutdown_screen(uint8_t* fb) {
+void ui_render_shutdown_screen(uint8_t* fb, bool usb) {
     const int W = epd_rotated_display_width();
     const int cx = W / 2;
     // The device's front door, on the way out too: mark and wordmark above the
@@ -2145,13 +2145,18 @@ void ui_render_shutdown_screen(uint8_t* fb) {
     drawAppIcon(cx, 200, 168, fb, /*halo=*/true);
 
     // A solid band so the text stays legible over the map backdrop behind it.
-    const int bandY = 402, bandH = 116;
+    const int bandY = 402, bandH = 164;
     epd_fill_rect({0, bandY, W, bandH}, 0x00, fb);
     epd_fill_rect({0, bandY - 3, W, 3}, 0xFF, fb);
     epd_fill_rect({0, bandY + bandH, W, 3}, 0xFF, fb);
-    ui::label(cx, bandY + 50, "POWERED OFF", fb, 0xFF, &Arial_B);
-    ui::text(&Arial_L, cx, bandY + 90, "aan: knop PWR of USB-kabel", fb,
-             EPD_DRAW_ALIGN_CENTER, 0xFF);   // white on the black band
+    ui::label(cx, bandY + 50, "UITGESCHAKELD", fb, 0xFF, &Arial_B);
+    // Fietsdisplay: how to get it back on. The glass keeps this picture for some
+    // ten seconds of booting, so say to wait, or the button seems dead. On USB
+    // the device only sleeps (it is charging) and BOOT is what wakes it.
+    const char* l1 = usb ? "Aan de lader: druk op BOOT" : "Aanzetten: houd PWR 2 seconden vast";
+    const char* l2 = usb ? "Kabel los: houd PWR 2 seconden vast" : "en wacht dan 10 seconden";
+    ui::text(&Arial_L, cx, bandY + 96, l1, fb, EPD_DRAW_ALIGN_CENTER, 0xFF);
+    ui::text(&Arial_L, cx, bandY + 134, l2, fb, EPD_DRAW_ALIGN_CENTER, 0xFF);
 }
 
 // The app icon, drawn with primitives so the device and the phone show the same

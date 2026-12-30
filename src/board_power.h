@@ -39,7 +39,7 @@ void board_battery_cut();
 void board_power_gate();
 
 // How long to sleep between cable checks after a shutdown on USB power.
-constexpr unsigned long long BOARD_CABLE_CHECK_US = 10ULL * 60 * 1000000;
+constexpr unsigned long long BOARD_CABLE_CHECK_US = 60ULL * 1000000;
 
 // Set by the battery task: cell empty and no USB. The UI task shuts down.
 extern volatile bool g_batteryEmpty;
