@@ -25,3 +25,21 @@ bool board_gauge_report(char* out, size_t n);
 
 // Read charger VBUS_GD. On I2C failure returns false and leaves output alone.
 bool board_usb_power_present(bool& present);
+
+// --- Fietsdisplay: really off -------------------------------------------------
+// Deep sleep still draws ~20-30 mA on this board, which empties the cell in two
+// or three days. The charger (BQ25896) can disconnect the battery instead (ship
+// mode, BATFET_DIS). Everything loses power; the PWR button (charger QON) or
+// plugging in USB brings it back. No effect while USB is connected.
+void board_battery_cut();
+
+// First thing in setup(). Puts the device back to sleep, or cuts the battery,
+// when this boot is only the "is the cable still in?" check, or when the cell is
+// too empty to run without USB. Returns only when booting should go on.
+void board_power_gate();
+
+// How long to sleep between cable checks after a shutdown on USB power.
+constexpr unsigned long long BOARD_CABLE_CHECK_US = 10ULL * 60 * 1000000;
+
+// Set by the battery task: cell empty and no USB. The UI task shuts down.
+extern volatile bool g_batteryEmpty;

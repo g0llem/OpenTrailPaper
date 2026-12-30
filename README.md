@@ -80,8 +80,9 @@ De app staat los van de officiële OpenTrailPaper-app. Bied een app of website e
 
 | Knop | Wat doet hij? |
 |---|---|
-| BOOT, kort | rit starten of stoppen, of het apparaat aanzetten |
+| BOOT, kort | rit starten of stoppen |
 | BOOT, 2 seconden vasthouden | uitzetten |
+| PWR | aanzetten (de USB-kabel aansluiten werkt ook) |
 | Home, onder het scherm | wisselen tussen dashboard en kaart |
 | Zijknop | verlichting |
 

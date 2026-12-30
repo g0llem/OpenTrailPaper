@@ -2150,7 +2150,7 @@ void ui_render_shutdown_screen(uint8_t* fb) {
     epd_fill_rect({0, bandY - 3, W, 3}, 0xFF, fb);
     epd_fill_rect({0, bandY + bandH, W, 3}, 0xFF, fb);
     ui::label(cx, bandY + 50, "POWERED OFF", fb, 0xFF, &Arial_B);
-    ui::text(&Arial_L, cx, bandY + 90, "press the BOOT button to wake", fb,
+    ui::text(&Arial_L, cx, bandY + 90, "aan: knop PWR of USB-kabel", fb,
              EPD_DRAW_ALIGN_CENTER, 0xFF);   // white on the black band
 }
 

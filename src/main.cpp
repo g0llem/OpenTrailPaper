@@ -39,6 +39,7 @@
 
 static TaskHandle_t g_uiTask = nullptr;   // for the stack high-water log
 #include <esp_sleep.h>
+#include <driver/rtc_io.h>
 #include <driver/gpio.h>
 #include <soc/rtc_cntl_reg.h>
 #ifdef DEBUG_EARLY_USB
@@ -107,6 +108,9 @@ SemaphoreHandle_t g_i2cMutex = nullptr;
 SemaphoreHandle_t g_sdMutex = nullptr;
 
 static bool ioExpanderOk = false;
+
+volatile bool g_batteryEmpty = false;                 // board_power.h
+static constexpr uint16_t BATT_RUN_MIN_MV = 3200;     // fietsdisplay: empty while running
 
 static ExtensionIOXL9555 ioExpander;
 static BQ27220 fuelGauge;
@@ -237,6 +241,20 @@ static void batteryTask(void*) {
         }
         bool socValid = fuelGaugeOk && soc >= 1 && soc <= 100;
 
+        // Fietsdisplay: stop before the cell is damaged. Three polls in a row
+        // (90 s), so a load dip or a bus glitch does not end a ride.
+        {
+            static int low = 0;
+            i2cLock(); const uint16_t mv = fuelGauge.getVoltage(); i2cUnlock();
+            bool usb = true;
+            if (mv > 2000 && mv < BATT_RUN_MIN_MV && board_usb_power_present(usb) && !usb) {
+                if (++low >= 3 && !g_batteryEmpty) {
+                    diag::log("battery: empty (%u mV), shutting down", mv);
+                    g_batteryEmpty = true;
+                }
+            } else low = 0;
+        }
+
         // A run of failed reads is exactly the "battery % vanished" symptom, so
         // it gets logged the moment it starts (and again when it ends) instead
         // of leaving a silent gap in the log where the samples should be.
@@ -301,6 +319,79 @@ static const char* wakeCauseStr(esp_sleep_wakeup_cause_t c) {
     }
 }
 
+// ---- Fietsdisplay: battery cut-off (see board_power.h) ----
+// Below this under load a boot only browns out again. A cell that recovers a
+// little after each cut-off used to restart the device for days on end.
+static constexpr uint16_t BATT_BOOT_MIN_MV = 3300;
+
+// Raw register access: this runs before the drivers and their mutex exist, and
+// the gauge's own init() fails on an empty cell while its registers still answer.
+static bool rawRead(uint8_t dev, uint8_t reg, uint8_t* buf, uint8_t n) {
+    Wire.beginTransmission(dev);
+    Wire.write(reg);
+    if (Wire.endTransmission(false) != 0) return false;
+    if (Wire.requestFrom(dev, n) != n) return false;
+    for (uint8_t i = 0; i < n; ++i) buf[i] = Wire.read();
+    return true;
+}
+static bool chargerReg09(bool batfetOff) {
+    uint8_t v;
+    if (!rawRead(0x6B, 0x09, &v, 1)) return false;
+    const uint8_t want = batfetOff ? (uint8_t)((v & ~0x08) | 0x20)   // DIS, no delay
+                                   : (uint8_t)(v & ~0x20);
+    if (want == v) return true;
+    Wire.beginTransmission(0x6B);
+    Wire.write(0x09);
+    Wire.write(want);
+    return Wire.endTransmission() == 0;
+}
+
+void board_battery_cut() {
+    for (int i = 0; i < 3; ++i) {
+        chargerReg09(true);
+        delay(100);          // on battery alone we do not get past this
+    }
+    chargerReg09(false);     // still running: USB after all. Keep charging.
+}
+
+void board_power_gate() {
+    const bool timerWake = esp_reset_reason() == ESP_RST_DEEPSLEEP &&
+                           esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
+    Wire.begin(BOARD_SDA, BOARD_SCL);
+    uint8_t st = 0;
+    const bool known = rawRead(0x6B, 0x11, &st, 1);
+    const bool usb = known && (st & 0x80);
+
+    if (timerWake) {
+        if (known && !usb) board_battery_cut();      // cable gone: really off
+        // Cable still in (or no answer): sleep on. The pads are still held as
+        // shutdownDevice() left them, nothing has released them yet.
+        rtc_gpio_pullup_en((gpio_num_t)BOARD_BOOT_BTN);
+        rtc_gpio_pulldown_dis((gpio_num_t)BOARD_BOOT_BTN);
+        esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+        esp_sleep_enable_ext0_wakeup((gpio_num_t)BOARD_BOOT_BTN, 0);
+        esp_sleep_enable_timer_wakeup(BOARD_CABLE_CHECK_US);
+        esp_deep_sleep_start();
+    }
+    if (usb) chargerReg09(false);                    // never leave charging off
+
+    // Every reading must agree before we refuse to start: a bus glitch reads 0
+    // or 0xFFFF and must never keep a healthy device from booting.
+    if (known && !usb) {
+        int low = 0;
+        for (int i = 0; i < 5; ++i) {
+            uint8_t b[2];
+            if (!rawRead(0x55, 0x08, b, 2)) break;   // BQ27220 Voltage()
+            const uint16_t mv = b[0] | (b[1] << 8);
+            if (mv < 2000 || mv >= BATT_BOOT_MIN_MV) break;
+            ++low;
+            delay(30);
+        }
+        if (low == 5) board_battery_cut();
+    }
+    Wire.end();
+}
+
 // Crash reports are staged durably before SD initialization; the main loop
 // delivers them once the card is available (including a later successful retry).
 void setup() {
@@ -312,6 +403,7 @@ void setup() {
     // without confirming octal-PSRAM stability first.
 
     Serial.begin(115200);
+    board_power_gate();   // may not return: battery empty, or only a cable check
 #ifdef DEBUG_EARLY_USB
     // Diagnostic only. Normally TinyUSB is not started until usb_storage::begin()
     // calls USB.begin() (usb_storage.cpp), which happens LATE — from the UI task,

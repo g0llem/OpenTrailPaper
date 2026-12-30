@@ -551,6 +551,14 @@ void shutdownDevice(uint8_t* fb, const char* reason) {
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
     esp_sleep_enable_ext0_wakeup((gpio_num_t)BOARD_BOOT_BTN, 0);
     diag::storageStage(7);
+    // Fietsdisplay: on battery, disconnect it. That ends here. With USB in, the
+    // device sleeps as before (and charges), and looks every ten minutes whether
+    // the cable has gone, because sleeping on the battery empties it in days.
+    {
+        bool usb = false;
+        if (board_usb_power_present(usb) && !usb) board_battery_cut();
+        esp_sleep_enable_timer_wakeup(BOARD_CABLE_CHECK_US);
+    }
     esp_deep_sleep_start();
 }
 
@@ -3849,6 +3857,11 @@ void task(void*) {
             !ble_server::linkPending()) {
             uint8_t* fb = epdc_framebuffer();
             shutdownDevice(fb, "auto-sleep (idle timeout)");   // does not return
+        }
+
+        if (g_batteryEmpty) {
+            uint8_t* fb = epdc_framebuffer();
+            shutdownDevice(fb, "battery empty");   // saves the ride; does not return
         }
 
         // Apply a backlight level changed from the phone (BLE writes NVS but
